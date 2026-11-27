@@ -13,9 +13,9 @@ const PITCH: f32 = crate::sidebar::ROW_H + crate::sidebar::ROW_GAP;
 /// 动画 › 丰富. Otherwise rows appear and go in the same frame. Lifting and
 /// dropping an open folder keep their drawers either way.
 fn animate_folding() -> bool { crate::settings::motion_high() }
-/// Where a row at tree depth `depth` is drawn: a top-level folder is a group heading at the left
-/// edge, and what it holds starts there too (no indent for the heading's level).
-fn vx(depth: usize) -> f32 { depth.saturating_sub(1) as f32 * crate::sidebar::INDENT }
+/// Where a row at tree depth `depth` is drawn: a top-level folder at the left edge, and what it
+/// holds one step in, as a folder's own contents are (the user, 2026-11-27: the hierarchy shows).
+fn vx(depth: usize) -> f32 { depth as f32 * crate::sidebar::INDENT }
 
 /// A row of the tree; its entry is shared with the cached rows (`RowCache`).
 #[derive(Clone)]
