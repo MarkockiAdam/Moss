@@ -35,7 +35,10 @@ iconutil -c icns "$iconset" -o "$app/Contents/Resources/app-icon.icns"
 rm -rf "$icon_tmp"
 cp target/release/quiet_md "$bin.bin"
 # Finder launches must use the same library as this script.
-printf '#!/bin/zsh\nexport QUIET_MD_HOME=%q\nexec "${0:A:h}/quiet_md.bin" "$@"\n' "$preview_library" > "$bin"
+# Its own list of top-level folders (QUIET_MD_FOLDERS), the library first: a folder opened with
+# 打开文件夹 stays in the sidebar, where QUIET_MD_HOME alone keeps that one folder and nothing else.
+preview_folders="$HOME/Library/Application Support/moss/preview-folders.json"
+printf '#!/bin/zsh\nexport QUIET_MD_HOME=%q\nexport QUIET_MD_FOLDERS=%q\nexec "${0:A:h}/quiet_md.bin" "$@"\n' "$preview_library" "$preview_folders" > "$bin"
 chmod +x "$bin"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

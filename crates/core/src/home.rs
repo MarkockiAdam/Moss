@@ -225,7 +225,23 @@ impl Home {
 
     /// Open folder `dir` as a new top-level folder at the end; its key.
     pub fn add(&mut self, dir: &Path) -> std::result::Result<String, AddError> {
+        // On the list but not shown: an old layout left for later (it reads as gone), or a folder
+        // that could not be opened. Picked again, it is moved to real folders and opened in place.
+        let c = canonical(dir);
+        if let Some(i) = self.folders.iter().position(|r| canonical(&r.path) == c && (r.store.is_none() || Store::flat_at(&r.path))) {
+            if Store::flat_at(&c) { Store::migrate(&c).map_err(|e| AddError::Other(e.to_string()))?; }
+            let key = self.folders[i].key.clone();
+            self.folders[i].store = None;
+            self.retry(&key);
+            if let Some(e) = self.folders[i].error.clone() { return Err(AddError::Other(e)); }
+            self.save().map_err(|e| AddError::Other(e.to_string()))?;
+            return Ok(key);
+        }
         let dir = self.check(dir)?;
+        // A library in the old flat layout (`docs/` + `index.json`, a Quiet.md library from before
+        // folders): moved to real folders first, as the library opened at launch is, its old layout
+        // kept in `.quiet/` as a backup. Opened as it was, the top-level folder listed nothing.
+        if Store::flat_at(&dir) { Store::migrate(&dir).map_err(|e| AddError::Other(e.to_string()))?; }
         let key = new_key();
         let store = Store::open_top_folder_as(&dir, &key).map_err(|e| AddError::Other(e.to_string()))?;
         self.push(key.clone(), dir, Ok(store));
@@ -393,6 +409,45 @@ mod tests {
         assert!(a.join("in a.xml").fs_is_file() || a.join("in a.md").fs_is_file());
         let back = ws.add(&a).unwrap();
         assert!(ws.list().iter().any(|e| e.id == made && e.top == back), "same id after reopening");
+    }
+
+    #[test]
+    fn an_old_flat_library_opens_with_its_notes() {
+        // A Quiet.md library from before folders: `docs/<id>.xml` under `index.json`, format 2.
+        let old = dir("flat");
+        crate::vfs::create_dir_all(old.join("docs")).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        crate::vfs::write(old.join("docs").join(format!("{id}.xml")), crate::docxml::serialize(&doc("old note"))).unwrap();
+        let index: HashMap<String, crate::store::Meta> = [(id, crate::store::Meta { created: 1, modified: 1, ..Default::default() })].into();
+        crate::vfs::write(old.join("index.json"), serde_json::to_vec(&index).unwrap()).unwrap();
+        crate::vfs::write(old.join("format.json"), "{\"format\": 2}").unwrap();
+        assert!(Store::flat_at(&old));
+        let mut ws = Home { fixed: true, ..Default::default() };
+        let k = ws.add(&old).unwrap();
+        assert!(!Store::flat_at(&old) && old.join(".quiet/format.json").fs_is_file(), "moved to real folders");
+        assert!(ws.list().iter().any(|e| e.title == "old note" && e.top == k), "its note is listed");
+        assert!(Store::backup_dir(&old).is_some(), "the old layout is kept as a backup");
+    }
+
+    #[test]
+    fn an_old_library_left_for_later_opens_when_picked_again() {
+        // On the list in the old layout (its move put off), so it reads as gone and isn't shown.
+        let old = dir("later");
+        crate::vfs::create_dir_all(old.join("docs")).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        crate::vfs::write(old.join("docs").join(format!("{id}.xml")), crate::docxml::serialize(&doc("kept note"))).unwrap();
+        let index: HashMap<String, crate::store::Meta> = [(id, crate::store::Meta { created: 1, modified: 1, ..Default::default() })].into();
+        crate::vfs::write(old.join("index.json"), serde_json::to_vec(&index).unwrap()).unwrap();
+        crate::vfs::write(old.join("format.json"), "{\"format\": 2}").unwrap();
+        let mut ws = Home::open_with(vec![TopFolderEntry { key: "k".into(), path: old.clone(), bookmark: None, added: 0 }], true, |e| Store::open_top_folder_as(&e.path, &e.key));
+        ws.lose("k", "gone".into());
+        // Picked with 打开文件夹: not "already open", but moved and opened under its own key.
+        assert_eq!(ws.add(&old), Ok("k".to_string()));
+        assert!(!Store::flat_at(&old) && ws.store("k").is_some());
+        assert!(ws.list().iter().any(|e| e.title == "kept note" && e.top == "k"), "its note is listed");
+        assert_eq!(ws.folders.len(), 1, "not added a second time");
+        // Picked once more, open and shown: that is "already open".
+        assert_eq!(ws.add(&old), Err(AddError::Open("k".into())));
     }
 
     #[test]

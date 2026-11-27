@@ -68,7 +68,7 @@ impl Workspace {
         if !ask.is_empty() { self.confirm = Some(crate::app::Confirm::AddFolder(ask)); }
     }
 
-    fn add_folders_now(&mut self, dirs: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn add_folders_now(&mut self, dirs: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         for d in dirs {
             match self.store.add_folder(d) {
                 Ok(key) => {
@@ -98,7 +98,13 @@ impl Workspace {
     /// A folder that is already open, or inside one: shown there instead.
     fn add_failed(&mut self, dir: &Path, e: AddError, window: &mut Window, cx: &mut Context<Self>) {
         match e {
-            AddError::Open(key) => { self.folded_tops.remove(&key); cx.notify(); }
+            // Said, not only unfolded: with nothing else changing, it looked as if the folder wouldn't open.
+            AddError::Open(key) => {
+                self.folded_tops.remove(&key);
+                let msg = crate::localized_format!("「{}」已经在侧栏里打开了", "“{}” is already open in the sidebar", self.folder_name(&key));
+                self.show_toast(&msg, cx);
+                cx.notify();
+            }
             AddError::Inside(key) => {
                 self.folded_tops.remove(&key);
                 self.entries.set(self.store.list());
