@@ -28,6 +28,40 @@ impl RenderOnce for Card {
     }
 }
 
+/// A picture to pick among others (a 像素场景): the picture at 16:9 in a `rounded-lg` frame, its
+/// name under it (none when `bare`); `selected` rings it in `primary`, 2pt out from the picture, and
+/// the pointer rings it in `border`. `width` is the whole tile's; the picture is sized from it, not
+/// left to the layout, which would stretch the frame and shrink the picture inside it.
+#[derive(IntoElement)]
+pub struct Tile { base: Stateful<Div>, image: ImageSource, label: Option<SharedString>, selected: bool, w: f32 }
+element!(Tile);
+impl Tile {
+    pub fn new(id: impl Into<ElementId>, image: impl Into<ImageSource>, label: impl Into<SharedString>) -> Self {
+        Tile { base: div().id(id), image: image.into(), label: Some(label.into()), selected: false, w: 132. }
+    }
+    pub fn selected(mut self, on: bool) -> Self { self.selected = on; self }
+    pub fn bare(mut self) -> Self { self.label = None; self }
+    pub fn width(mut self, w: f32) -> Self { self.w = w; self }
+}
+impl RenderOnce for Tile {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let r = super::R - 2.;
+        let on = self.selected;
+        // the picture inside a 2pt gap and a 2pt ring: 4pt a side
+        let (pw, ph) = (self.w - 8., ((self.w - 8.) * 9. / 16.).round());
+        let frame = div().flex_none().w(px(self.w)).h(px(ph + 8.)).p(px(2.)).rounded(px(r + 4.)).border_2()
+            .border_color(if on { color::primary() } else { gpui::transparent_black() })
+            .child(div().size_full().rounded(px(r)).overflow_hidden().shadow(shadow::frame())
+                .child(img(self.image).w(px(pw)).h(px(ph)).object_fit(ObjectFit::Cover)));
+        let base = self.base.group("tile");
+        let w = self.w;
+        let d = under(base, |d| d.w(px(w)).flex_none().flex().flex_col().gap(px(6.)).cursor_pointer());
+        let frame = if on { frame } else { frame.group_hover("tile", |s| s.border_color(color::border())) };
+        d.child(frame).children(self.label.map(|l| div().px(px(2.)).text_size(px(geo().text_xs)).line_height(px(geo().text_xs + 4.)).truncate()
+            .text_color(if on { color::foreground() } else { color::muted_foreground() }).when(on, |d| d.font_weight(FontWeight::MEDIUM)).child(label(l))))
+    }
+}
+
 /// A rule in a page or a card (`Separator`: 1pt `border`), across by default; `vertical()` stands
 /// it up (in a toolbar).
 #[derive(IntoElement)]

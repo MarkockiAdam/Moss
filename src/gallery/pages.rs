@@ -2,7 +2,7 @@
 //! The 数据表's pieces are laid out as the table lays them out, with made-up rows.
 
 use super::*;
-use crate::design::{Badge, Button, ButtonSize, Card, Dialog, Field, Popover, Item, Kbd, Label, MenuItem, MenuLabel, MenuSeparator, Radio, Segment, Segmented, Separator, Switch, Textarea, Toast, ToastTone, geo};
+use crate::design::{Badge, Button, ButtonSize, Card, Dialog, Field, Popover, Item, Kbd, Label, MenuItem, MenuLabel, MenuSeparator, Radio, Segment, Segmented, Separator, Switch, Textarea, Tile, Toast, ToastTone, geo};
 
 type Cx<'a> = Context<'a, Gallery>;
 
@@ -380,9 +380,18 @@ pub fn cards(g: &mut Gallery, _w: &mut Window, cx: &mut Cx) -> Div {
     let boxed = { thread_local! { static H: ScrollHandle = ScrollHandle::new(); } let h = H.with(|h| h.clone());
         div().id("sa-box").w(px(220.)).h(px(160.)).border_1().border_color(color::border()).overflow_y_scroll().track_scroll(&h).p(px(12.)).flex().flex_col().gap(px(8.))
             .children((0..16usize).map(|i| t(&format!("第 {} 行正文", i + 1)))).child(crate::design::scroll::bar("gallery-sa-box", &h, 0.)) };
-    let live = row().child(item("Card + Item（设置分组，开关能点）", card)).child(item("Toast（在面板底部提示）", toasts))
+    // Tile: the 像素场景 pickers (设置 › 外观, the welcome page), one picked at a time
+    let tile = |sc: &'static crate::scenes::Scene| crate::scenes::thumb(sc).map(gpui::ImageSource::Render).unwrap_or_else(|| gpui::ImageSource::from(""));
+    let k: K = ("tile-pick", 0);
+    let tiles = div().w(px(440.)).flex().flex_wrap().gap(px(12.)).children(crate::scenes::SCENES.iter().take(6).enumerate().map(|(i, sc)|
+        Tile::new(("tile-live", i), tile(sc), sc.name()).selected(g.at(k) == i).width(132.).on_click(tap(cx, move |g, _, _| { g.pick.insert(k, i); }))));
+    let live = row().child(item("Card + Item（设置分组，开关能点）", card)).child(item("Toast（在面板底部提示）", toasts)).child(item("Tile · 像素场景（点选）", tiles))
         .child(item("ScrollArea · 菜单限高（悬停、滚动显示，可拖）", long)).child(item("ScrollArea · 方框", boxed));
     let still = row()
+        .child(item("Tile · 选中 / 未选 / 无名（欢迎页）", div().flex().items_start().gap(px(12.))
+            .child(Tile::new("tile-s1", tile(&crate::scenes::SCENES[2]), crate::scenes::SCENES[2].name()).selected(true).width(132.))
+            .child(Tile::new("tile-s2", tile(&crate::scenes::SCENES[4]), crate::scenes::SCENES[4].name()).width(132.))
+            .child(Tile::new("tile-s3", tile(&crate::scenes::SCENES[11]), "").bare().selected(true).width(80.))))
         .child(item("Separator · 横 / 竖", div().w(px(200.)).flex().flex_col().gap(px(12.)).child(t("上")).child(Separator::new()).child(div().h(px(20.)).flex().gap(px(12.)).child(t("左")).child(Separator::new().vertical()).child(t("右")))))
         .child(item("Toast · 成功 / 出错 / 提示", div().flex().flex_col().gap(px(8.)).child(Toast::new(ToastTone::Success, "已复制为 Markdown"))
             .child(Toast::new(ToastTone::Error, "导入未能完成")).child(Toast::new(ToastTone::Info, "正在导入…"))));

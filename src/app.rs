@@ -2409,8 +2409,10 @@ impl Workspace {
     pub(crate) fn replay_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.onboarding.is_some() { return }
         let o = cx.new(|cx| crate::onboarding::Onboarding::replay(window, cx));
-        cx.subscribe_in(&o, window, |w, _, _: &crate::onboarding::Done, window, cx| {
+        cx.subscribe_in(&o, window, |w, _, done: &crate::onboarding::Done, window, cx| {
             w.onboarding = None;
+            // 打开文件夹 on the replay: opened here, as the sidebar's + would.
+            if !done.0.is_empty() { w.add_folders_now(&done.0, window, cx); }
             // The language may have changed on the first page.
             crate::settings::refresh_all(w, cx);
             window.focus(&w.focus, cx);

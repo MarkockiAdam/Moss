@@ -1455,7 +1455,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("输入时在汉字和英文字母、数字之间自动加一个空格，代码、链接和公式里不加。已有的文字可用「编辑 › 整理本文空格」。", "Al escribir, añade un espacio entre los caracteres chinos y las letras latinas o los dígitos, salvo en código, enlaces y fórmulas. Para el texto existente usa Edición › Añadir espacios entre chino e inglés."),
     ("界面", "Interfaz"),
     ("每篇文档保留的历史版本数（1–30 份）", "Versiones que se conservan de cada documento (1–30)"),
-    ("在这个窗口上再走一遍首次启动的欢迎页（⌘⌥⇧O）；只会应用快捷键，不改动文档库", "Vuelve a recorrer las páginas del primer inicio sobre esta ventana (⌘⌥⇧O); solo se aplica el atajo, la biblioteca no cambia"),
     ("这些文件不能导入：支持 Markdown、DocxXML 文件和文件夹", "Estos archivos no se pueden importar: se admiten archivos Markdown y DocxXML, y carpetas"),
     ("已导入到「{}」，原文件未改动", "Importado en “{}”; el archivo original no se ha modificado"),
     ("正在导入…", "Importando…"),

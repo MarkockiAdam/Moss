@@ -660,7 +660,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("未生效", "Sans effet"),
     ("版本", "Version"),
     ("本地优先的笔记应用：无需账号，文档就是你电脑上的文件。", "Notes locales d’abord : aucun compte, vos documents sont des fichiers sur votre ordinateur."),
-    ("在这个窗口上再走一遍首次启动的欢迎页（⌘⌥⇧O）；只会应用快捷键，不改动文档库", "Revoir les pages du premier lancement dans cette fenêtre (⌘⌥⇧O). Seul le raccourci est appliqué, la bibliothèque reste inchangée"),
     ("更新", "Mettre à jour"),
     ("重启更新", "Redémarrer"),
     ("即将更新", "Mise à jour imminente"),

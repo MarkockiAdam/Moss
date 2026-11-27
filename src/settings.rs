@@ -131,6 +131,9 @@ pub struct Preferences {
     /// 外观 › 壁纸 (fork): "" the meadow playing, "still" one frame of it, "off" none (`wallpaper::MODES`).
     #[serde(default)]
     pub wallpaper: String,
+    /// 外观 › 像素场景 (fork): the scene behind the sidebar (`scenes::SCENES` id); empty is the meadow.
+    #[serde(default)]
+    pub scene: String,
     /// 外观 › 文档大纲 off: no heading outline (nor its button) beside the page.
     #[serde(default)]
     pub hide_outline: bool,
@@ -209,7 +212,7 @@ fn system_lang() -> Lang {
 impl Default for Preferences {
     fn default() -> Self {
         let lang = system_lang();
-        Preferences { theme: String::new(), feishu: true, english: lang != Lang::Zh, language: lang.code().into(), remote_images: true, quick_hotkey: true, auto_update: true, appearance: String::new(), seen_version: String::new(), motion: String::new(), new_default: String::new(), last_new: String::new(), search_engine: String::new(), start_folder: false, browser: String::new(), opaque_window: false, wallpaper: String::new(), hide_outline: false, ui_font: String::new(), ui_family: String::new(), doc_family: String::new(), doc_size: String::new(), migrate_later: 0, find_regex: false, backspace_to_title: true, cjk_spacing: false, font_favorites: vec![], recent_doc_fonts: vec![], recent_ui_fonts: vec![], quick_note_folder: String::new(), typewriter: false }
+        Preferences { theme: String::new(), feishu: true, english: lang != Lang::Zh, language: lang.code().into(), remote_images: true, quick_hotkey: true, auto_update: true, appearance: String::new(), seen_version: String::new(), motion: String::new(), new_default: String::new(), last_new: String::new(), search_engine: String::new(), start_folder: false, browser: String::new(), opaque_window: false, wallpaper: String::new(), scene: String::new(), hide_outline: false, ui_font: String::new(), ui_family: String::new(), doc_family: String::new(), doc_size: String::new(), migrate_later: 0, find_regex: false, backspace_to_title: true, cjk_spacing: false, font_favorites: vec![], recent_doc_fonts: vec![], recent_ui_fonts: vec![], quick_note_folder: String::new(), typewriter: false }
     }
 }
 
@@ -1640,12 +1643,24 @@ impl Workspace {
                     row(tr("动画", "Animation"), Some(tr("克制：切换即时，只有拖拽带动画。丰富：展开收起、选中和悬停也带动画。", "Low: switching is instant, only dragging animates. High: folding, selection and hover animate too.").into()),
                         segmented("motion", &[tr("克制", "Low"), tr("丰富", "High")], usize::from(prefs().motion == "high"),
                             |w, i, cx| w.set_pref(|p| p.motion = ["", "high"][i].into(), cx), cx)).into_any_element(),
+                    // 像素场景 (fork): which pixel world sits behind the sidebar (scenes.rs)
+                    div().w_full().flex().flex_col()
+                        .child(crate::design::Item::new(tr("像素场景", "Scene")).description(Some(tr("侧栏后面、课表表单下面和欢迎页里的像素画。界面会带上它的颜色。", "The pixel art behind the sidebar, under the schedule's sheets and on the welcome screen. The app takes on its colours."))))
+                        .child(div().w_full().px(px(16.)).pb(px(16.)).flex().flex_wrap().gap(px(12.)).children(crate::scenes::SCENES.iter().map(|sc| {
+                            let on = crate::scenes::current().id == sc.id;
+                            crate::design::Tile::new(SharedString::from(format!("scene-{}", sc.id)), crate::scenes::thumb(sc).map(ImageSource::Render).unwrap_or_else(|| ImageSource::from("")), sc.name())
+                                .selected(on).width(136.)
+                                .on_click(cx.listener(move |w, _, window, cx| { w.set_pref(|p| p.scene = crate::scenes::pref_value(sc), cx); window.refresh(); }))
+                        }))).into_any_element(),
                     // 壁纸 (fork): the meadow behind the sidebar (wallpaper.rs)
-                    row(tr("壁纸", "Wallpaper"), Some(tr("侧栏后面的像素草地。播放：窗口在前台时轻轻摆动。", "The pixel meadow behind the sidebar. Playing: it sways gently while the window is in front.").into()), {
+                    row(tr("壁纸", "Wallpaper"), Some(tr("侧栏后面的像素场景。播放：窗口在前台时轻轻动起来。", "The scene behind the sidebar. Playing: it moves gently while the window is in front.").into()), {
                         let at = crate::wallpaper::MODES.iter().position(|m| *m == prefs().wallpaper).unwrap_or(0);
                         segmented("wallpaper", &[tr("播放", "Playing"), tr("静止", "Still"), tr("关闭", "Off")], at,
                             |w, i, cx| w.set_pref(|p| p.wallpaper = crate::wallpaper::MODES[i].into(), cx), cx)
                     }).into_any_element(),
+                    // 欢迎页: the first launch's pages again, over this window (also under 关于 and ⌘⌥⇧O)
+                    row(tr("欢迎页", "Welcome screen"), Some(tr("再看一遍首次启动的欢迎页（⌘⌥⇧O）；会应用快捷键、场景和在那里打开的文件夹，已有的笔记不会改动", "See the first-launch pages again (⌘⌥⇧O); the shortcut, the scene and any folder you open there are applied, and your notes stay as they are").into()),
+                        button("show-welcome", tr("显示", "Show")).on_click(cx.listener(|w, _, window, cx| w.replay_onboarding(window, cx)))).into_any_element(),
                     // 窗口背景: the sidebar sits on the desktop material by
                     // default; a busy wallpaper behind it can be distracting.
                     row(tr("窗口背景", "Window background"), Some(tr("默认让侧栏透出桌面的毛玻璃。开启后整个窗口不透明，背景里动的东西不会透进来。", "By default the sidebar shows the desktop through a frosted surface. Turn this on for an opaque window.").into()),
@@ -1796,7 +1811,7 @@ impl Workspace {
             .child(group("group-update", None, vec![update_row(cx).into_any_element()]))
             .child(group("group-repo", None, vec![row(tr("项目主页", "Project page"), Some(REPO.trim_start_matches("https://").into()),
                 button("open-repo", tr("打开", "Open")).on_click(|_, _, cx| crate::editor::open_link(cx, REPO))).into_any_element()]))
-            .child(group("group-onboarding", None, vec![row("Onboarding", Some(tr("在这个窗口上再走一遍首次启动的欢迎页（⌘⌥⇧O）；只会应用快捷键，不改动文档库", "Go through the first-launch pages again over this window (⌘⌥⇧O); only the shortcut is applied, the library stays as it is").into()),
+            .child(group("group-onboarding", None, vec![row("Onboarding", Some(tr("在这个窗口上再走一遍首次启动的欢迎页（⌘⌥⇧O）；会应用快捷键、场景和在那里打开的文件夹，已有的笔记不会改动", "Go through the first-launch pages again over this window (⌘⌥⇧O); the shortcut, the scene and any folder you open there are applied, and your notes stay as they are").into()),
                 button("replay-onboarding", tr("打开", "Open")).on_click(cx.listener(|w, _, window, cx| w.replay_onboarding(window, cx)))).into_any_element()]))
             .into_any_element()
     }

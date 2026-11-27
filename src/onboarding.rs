@@ -33,20 +33,24 @@ use super::*;
 
 /// Ordered-dither frames, each the XOR of the one before, stacked in one
 /// greyscale PNG (palette index × 17) under a first row holding the palette
-/// as RGB bytes. Made from a generated clip by the intro script.
-const FILM: &str = "onboarding/intro.png";
+/// as RGB bytes, then at byte 48 how it plays (0 back and forth, 1 round and
+/// round). The meadow is made from a generated clip by the intro script; the
+/// other scenes (`crate::scenes`) are drawn by tools/scenes/scenes.py.
+pub(crate) const FILM: &str = "onboarding/intro.png";
 pub(crate) const FILM_W: usize = 400;
 pub(crate) const FILM_H: usize = 225;
 pub const FILM_FPS: f32 = 12.;
 
-pub struct Film { pub frames: Vec<Vec<u8>>, pub colors: Vec<Hsla> }
+pub struct Film { pub frames: Vec<Vec<u8>>, pub colors: Vec<Hsla>, pub looped: bool }
 
-pub fn decode() -> Option<Film> {
-    let img = image::load_from_memory_with_format(crate::assets::get(FILM)?, image::ImageFormat::Png).ok()?.into_luma8();
+/// The film at `path` in the assets; only its first `most` frames when given (a thumbnail's one).
+pub fn decode_asset(path: &str, most: Option<usize>) -> Option<Film> {
+    let img = image::load_from_memory_with_format(crate::assets::get(path)?, image::ImageFormat::Png).ok()?.into_luma8();
     if img.width() as usize != FILM_W { return None }
     let raw = img.as_raw();
     let colors = raw[..48].chunks(3).map(|c| Hsla::from(rgb(u32::from_be_bytes([0, c[0], c[1], c[2]])))).collect();
-    let (px, n) = (&raw[FILM_W..], (img.height() as usize - 1) / FILM_H);
+    let looped = raw[48] == 1;
+    let (px, n) = (&raw[FILM_W..], ((img.height() as usize - 1) / FILM_H).min(most.unwrap_or(usize::MAX)));
     let mut cur = vec![0u8; FILM_W * FILM_H];
     let mut frames = Vec::with_capacity(n);
     for f in 0..n {
@@ -54,7 +58,15 @@ pub fn decode() -> Option<Film> {
         for (c, d) in cur.iter_mut().zip(delta) { *c ^= d / 17; }
         frames.push(cur.clone());
     }
-    (!frames.is_empty()).then_some(Film { frames, colors })
+    (!frames.is_empty()).then_some(Film { frames, colors, looped })
+}
+
+/// Which frame plays `k` ticks in: round and round, or back and forth.
+pub fn frame_index(f: &Film, k: usize) -> usize {
+    let n = f.frames.len();
+    if f.looped { return k % n }
+    let k = k % (2 * n - 2).max(1);
+    if k < n { k } else { 2 * n - 2 - k }
 }
 
 /// How many texels each dot of the film gets in its texture. The GPU
@@ -260,7 +272,9 @@ enum Pick { New, Open, More }
 
 pub struct Onboarding {
     focus: FocusHandle,
-    film: Option<film::Film>,
+    film: Option<std::sync::Arc<film::Film>>,
+    /// 像素场景: the scene the film plays (fork); saved with the language at the end, at once on a replay.
+    scene: &'static crate::scenes::Scene,
     /// The film's current frame as a texture, and which frame it is.
     film_tex: Option<(usize, std::sync::Arc<RenderImage>)>,
     opened: Instant,
@@ -307,13 +321,14 @@ pub fn open(scripted: bool, incoming: crate::local_files::Incoming, cx: &mut App
     }).expect("open window");
 }
 
-/// A replay's last page is done; the window it covers takes over again.
-pub struct Done;
+/// A replay's last page is done; the window it covers takes over again and opens the folders
+/// picked under 打开文件夹 (they would otherwise be dropped: a replay writes no library).
+pub struct Done(pub Vec<PathBuf>);
 impl EventEmitter<Done> for Onboarding {}
 
 impl Onboarding {
     /// ⌘⌥⇧O and Settings › About › Onboarding: the pages again, laid over a
-    /// main window. Only the shortcut is applied; the library stays as it is.
+    /// main window. The shortcut, the scene and the folders opened apply; nothing is moved or copied.
     pub(crate) fn replay(window: &mut Window, cx: &mut Context<Self>) -> Self { Self::new(false, Default::default(), true, window, cx) }
 
     fn new(scripted: bool, incoming: crate::local_files::Incoming, replay: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -334,7 +349,7 @@ impl Onboarding {
         let cut_at = now + Duration::from_secs_f32(HOLD);
         Onboarding {
             focus,
-            film: film::decode(), film_tex: None, opened: now, cut_at, replay, page: Page::Setup, root, open: vec![], copy: false,
+            film: crate::scenes::film(crate::scenes::current()), scene: crate::scenes::current(), film_tex: None, opened: now, cut_at, replay, page: Page::Setup, root, open: vec![], copy: false,
             lang: crate::settings::prefs().lang(), lang_menu: None, lang_anchor: Default::default(),
             hotkey: crate::shortcuts::global_key(), recording: false, hotkey_error: None,
             picked: vec![], found: None, show_all: false, chosen: vec![], error: None, scripted, incoming: Some(incoming), importing: None, _ticker: ticker,
@@ -446,6 +461,16 @@ impl Onboarding {
         cx.notify();
     }
 
+    /// Play `scene` behind the pages now. Saved with the library at the end; a replay saves it at once.
+    fn set_scene(&mut self, scene: &'static crate::scenes::Scene, window: &mut Window, cx: &mut Context<Self>) {
+        if scene.id == self.scene.id { return }
+        self.scene = scene;
+        self.film = crate::scenes::film(scene);
+        if let Some((_, t)) = self.film_tex.take() { let _ = window.drop_image(t); }
+        if self.replay { save_scene(scene); }
+        cx.notify();
+    }
+
     /// Each folder to import, and the name it takes in the library.
     /// Nothing left to bring in: 导入副本 has nothing to copy, so it is off again (its card is gone).
     fn sync_copy(&mut self) { if self.imports().is_empty() { self.copy = false; } }
@@ -466,7 +491,7 @@ impl Onboarding {
             if cfg!(target_os = "macos") && self.hotkey != crate::shortcuts::global_key() { let _ = crate::shortcuts::set_global(&self.hotkey, cx); }
             self._ticker = Task::ready(());
             if let Some((_, t)) = self.film_tex.take() { let _ = window.drop_image(t); }
-            return cx.emit(Done);
+            return cx.emit(Done(std::mem::take(&mut self.open)));
         }
         // The folders picked open where they are, else a new one (W12).
         let fixed = std::env::var_os("QUIET_MD_HOME").is_some();
@@ -495,6 +520,7 @@ impl Onboarding {
         cx.set_global(crate::shared_store::SharedStore::with_workspace(ws));
         crate::settings::load();
         save_lang(self.lang);
+        save_scene(self.scene);
         crate::settings::apply_appearance(&crate::settings::prefs().appearance);
         crate::settings::sync_dark(cx);
         crate::themes::load(&crate::settings::prefs().theme_id(), false, || cx.text_system().all_font_names());
@@ -545,6 +571,17 @@ impl Onboarding {
         let opening = !self.open.is_empty();
         let open_desc: SharedString = if opening { self.open.iter().map(|p| short_path(p)).collect::<Vec<_>>().join("、").into() }
             else { tr("用电脑上已有的文件夹，比如 Obsidian 库或 git 仓库，文件就地编辑", "Use a folder you already have, such as an Obsidian vault or a git repository; files are edited where they are").into() };
+        // 像素场景: the worlds as a strip of small tiles; the film behind the pages follows the pick.
+        let scene = Card::new("onb-scene-card").w_full().px(px(16.)).py(px(14.)).gap(px(12.))
+            .child(div().flex().items_center().gap(px(14.))
+                .child(card_icon("image"))
+                .child(card_text(tr("像素场景", "Scene").into(), crate::localized_format!("{} · 之后可以在设置里更改", "{} · you can change it in Settings", self.scene.name()).into(), false)))
+            .child(div().w_full().flex().flex_wrap().gap(px(8.)).children(crate::scenes::SCENES.iter().map(|sc| {
+                use crate::ui::TipExt as _;
+                crate::design::Tile::new(SharedString::from(format!("onb-scene-{}", sc.id)), crate::scenes::thumb(sc).map(ImageSource::Render).unwrap_or_else(|| ImageSource::from("")), sc.name())
+                    .bare().selected(sc.id == self.scene.id).width(80.).tip_label(sc.name().into(), crate::ui::TipSide::Above)
+                    .on_click(cx.listener(move |w, _, window, cx| w.set_scene(sc, window, cx)))
+            })));
         let open_card = card("onb-open-card")
             .child(card_icon("folder-input"))
             .child(card_text(tr("打开文件夹", "Open a folder").into(), open_desc, false))
@@ -579,6 +616,7 @@ impl Onboarding {
                 .child(lifted(over, 15., 23., false, true, tr("笔记、课表和作业，放在一个安静的地方。", "Notes, classes and deadlines in one calm place."))))
             .child(div().w_full().max_w(px(560.)).mt(px(40.)).flex().flex_col().gap(px(12.))
                 .child(lang)
+                .child(scene)
                 .child(open_card)
                 .child(lib)
                 .children(hotkey)
@@ -746,7 +784,15 @@ fn lifted(over: bool, size: f32, line: f32, title: bool, soft: bool, text: impl 
     d.child(word(gpui::white()).relative())
 }
 
-/// One row of a group: title and description on the left, a control on the right.
+/// Keep `scene` in the library's preferences (a replay's, or the new one's).
+fn save_scene(scene: &crate::scenes::Scene) {
+    let mut p = crate::settings::prefs();
+    let v = crate::scenes::pref_value(scene);
+    if p.scene == v { return }
+    p.scene = v;
+    if let Err(e) = crate::settings::save(&p) { log::warn!("onboarding: scene not saved: {e:#}"); }
+}
+
 /// Keep `lang` in the library's preferences (a replay's, or the new one's).
 fn save_lang(lang: crate::settings::Lang) {
     let mut p = crate::settings::prefs();
@@ -778,7 +824,7 @@ fn sheet(id: &'static str, head: Option<AnyElement>, rows: Vec<AnyElement>) -> D
 
 fn card_icon(name: &str) -> Div {
     div().flex_none().size(px(36.)).rounded(px(10.)).bg(Theme::fill_hover()).flex().items_center().justify_center()
-        .child(ui::icon(name, 18., Theme::text_caption()))
+        .child(crate::design::icon(name, 18., Theme::text_caption()))
 }
 
 fn card_text(title: SharedString, desc: SharedString, error: bool) -> Div {
@@ -827,9 +873,7 @@ impl Render for Onboarding {
         let page = if self.page == Page::Setup { self.setup_page(cx) } else { self.import_page(cx) };
         // A new texture only when the film reaches another frame; the old one leaves the GPU.
         if let Some(f) = &self.film {
-            let n = f.frames.len();
-            let k = (t * film::FILM_FPS) as usize % (2 * n - 2).max(1);
-            let k = if k < n { k } else { 2 * n - 2 - k };
+            let k = film::frame_index(f, (t * film::FILM_FPS) as usize);
             if self.film_tex.as_ref().is_none_or(|(i, _)| *i != k) {
                 let tex = film::texture(&f.frames[k], &f.colors);
                 if let Some((_, old)) = self.film_tex.replace((k, tex)) { let _ = window.drop_image(old); }

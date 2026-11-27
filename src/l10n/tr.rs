@@ -648,7 +648,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("未生效", "Etkisiz"),
     ("版本", "Sürüm"),
     ("本地优先的笔记应用：无需账号，文档就是你电脑上的文件。", "Önce yerel notlar: hesap gerekmez, belgeleriniz bilgisayarınızdaki dosyalardır."),
-    ("在这个窗口上再走一遍首次启动的欢迎页（⌘⌥⇧O）；只会应用快捷键，不改动文档库", "Bu pencerede ilk açılış sayfalarını tekrar göster (⌘⌥⇧O). Yalnızca kısayol uygulanır, kitaplık değişmez"),
     ("更新", "Güncelle"),
     ("重启更新", "Yeniden Başlat"),
     ("即将更新", "Güncelleme yakında"),

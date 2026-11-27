@@ -1,9 +1,10 @@
-//! 壁纸 (fork feature): the first launch's pixel-art meadow behind the window, so the sidebar sits on
-//! it. The page is opaque and covers it. 外观 › 壁纸: "" plays the film at its own 12 fps while
+//! 壁纸 (fork feature): the chosen pixel scene (`crate::scenes`, the first launch's meadow unless
+//! another is picked) behind the window, so the sidebar sits on it. The page is opaque and covers it. 外观 › 壁纸: "" plays the film at its own 12 fps while
 //! the window is active (one held frame when it is not), "still" holds one frame, "off" none.
 //! A wash over the picture keeps the sidebar's text legible on the bright sky and leaves.
 
 use crate::onboarding::film::{self, Film};
+use crate::scenes::{self, Scene};
 use gpui::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -21,25 +22,21 @@ const STILL: f32 = 0.5;
 const WASH_LIGHT: f32 = 0.42;
 const WASH_DARK: f32 = 0.62;
 
-static FILM: OnceLock<Option<Film>> = OnceLock::new();
 static START: OnceLock<Instant> = OnceLock::new();
 
 thread_local! {
-    /// Each window's current frame on the GPU, by its index in the loop.
-    static SHOWN: RefCell<HashMap<WindowId, (usize, Arc<RenderImage>)>> = RefCell::new(HashMap::new());
+    /// Each window's current frame on the GPU: the scene and the frame's index in its loop.
+    static SHOWN: RefCell<HashMap<WindowId, ((&'static str, usize), Arc<RenderImage>)>> = RefCell::new(HashMap::new());
 }
 
 fn mode() -> String { crate::settings::prefs().wallpaper.clone() }
 pub fn on() -> bool { mode() != "off" }
 fn animated() -> bool { mode().is_empty() }
 
-fn film_frames() -> Option<&'static Film> { FILM.get_or_init(film::decode).as_ref() }
-
-/// Which frame of the back-and-forth loop plays at `t` seconds; a share of it when held.
-fn frame_at(n: usize, t: Option<f32>) -> usize {
-    let Some(t) = t else { return ((n - 1) as f32 * STILL) as usize };
-    let k = (t * film::FILM_FPS) as usize % (2 * n - 2).max(1);
-    if k < n { k } else { 2 * n - 2 - k }
+/// Which frame plays at `t` seconds; a share of the loop when held.
+fn frame_at(f: &Film, t: Option<f32>) -> usize {
+    let Some(t) = t else { return ((f.frames.len() - 1) as f32 * STILL) as usize };
+    film::frame_index(f, (t * film::FILM_FPS) as usize)
 }
 
 /// The picture and its wash, to lay under everything else in the window; None when 壁纸 is off.
@@ -49,20 +46,21 @@ pub fn layer(window: &mut Window) -> Option<AnyElement> {
         if let Some((_, old)) = SHOWN.with(|s| s.borrow_mut().remove(&id)) { let _ = window.drop_image(old); }
         return None;
     }
-    let f = film_frames()?;
+    let scene = scenes::current();
+    let f = scenes::film(scene)?;
     let t = (animated() && window.is_window_active()).then(|| START.get_or_init(Instant::now).elapsed().as_secs_f32());
     // An inactive window keeps the frame it had rather than jumping to the held one.
-    let held = SHOWN.with(|s| s.borrow().get(&id).map(|(k, _)| *k));
-    let k = if t.is_none() && animated() { held.unwrap_or_else(|| frame_at(f.frames.len(), None)) } else { frame_at(f.frames.len(), t) };
-    let tex = match SHOWN.with(|s| s.borrow().get(&id).filter(|(i, _)| *i == k).map(|(_, t)| t.clone())) {
+    let held = SHOWN.with(|s| s.borrow().get(&id).filter(|((sc, _), _)| *sc == scene.id).map(|((_, k), _)| *k));
+    let k = if t.is_none() && animated() { held.unwrap_or_else(|| frame_at(&f, None)) } else { frame_at(&f, t) };
+    let tex = match SHOWN.with(|s| s.borrow().get(&id).filter(|(i, _)| *i == (scene.id, k)).map(|(_, t)| t.clone())) {
         Some(t) => t,
         None => {
             let tex = film::texture(&f.frames[k], &f.colors);
-            if let Some((_, old)) = SHOWN.with(|s| s.borrow_mut().insert(id, (k, tex.clone()))) { let _ = window.drop_image(old); }
+            if let Some((_, old)) = SHOWN.with(|s| s.borrow_mut().insert(id, ((scene.id, k), tex.clone()))) { let _ = window.drop_image(old); }
             tex
         }
     };
-    let wash = crate::theme::Theme::window().opacity(1.).opacity(if crate::theme::dark() { WASH_DARK } else { WASH_LIGHT });
+    let wash = scenes::wash(scene).unwrap_or_else(|| crate::theme::Theme::window().opacity(1.).opacity(if crate::theme::dark() { WASH_DARK } else { WASH_LIGHT }));
     Some(div().absolute().inset_0()
         .child(canvas(|b, _, _| b, move |_, b, window, _| film::paint_texture(tex, b, window)).absolute().inset_0())
         .child(div().absolute().inset_0().bg(wash))
@@ -100,14 +98,15 @@ const BLUR_WASH_LIGHT: f32 = 0.28;
 const BLUR_WASH_DARK: f32 = 0.45;
 
 thread_local! {
-    /// The blurred frame, made once: the held frame, so it never moves under a sheet.
-    static BLURRED: RefCell<Option<Arc<RenderImage>>> = const { RefCell::new(None) };
+    /// The scene's blurred frame, made once a scene: the held frame, so it never moves under a sheet.
+    static BLURRED: RefCell<Option<(&'static str, Arc<RenderImage>)>> = const { RefCell::new(None) };
 }
 
 fn blurred() -> Option<Arc<RenderImage>> {
-    if let Some(t) = BLURRED.with(|b| b.borrow().clone()) { return Some(t) }
-    let f = film_frames()?;
-    let frame = &f.frames[frame_at(f.frames.len(), None)];
+    let scene: &Scene = scenes::current();
+    if let Some((_, t)) = BLURRED.with(|b| b.borrow().clone()).filter(|(id, _)| *id == scene.id) { return Some(t) }
+    let f = scenes::film(scene)?;
+    let frame = &f.frames[frame_at(&f, None)];
     let rgb: Vec<[f32; 3]> = f.colors.iter().map(|&c| { let c = Rgba::from(c); [c.r, c.g, c.b] }).collect();
     let (bw, bh) = (film::FILM_W / BLUR_W, film::FILM_H / BLUR_H);
     let mut buf = Vec::with_capacity(BLUR_W * BLUR_H * 4);
@@ -127,7 +126,7 @@ fn blurred() -> Option<Arc<RenderImage>> {
     }
     let img = image::RgbaImage::from_raw(BLUR_W as u32, BLUR_H as u32, buf)?;
     let tex = Arc::new(RenderImage::new(vec![image::Frame::new(img)]));
-    BLURRED.with(|b| *b.borrow_mut() = Some(tex.clone()));
+    BLURRED.with(|b| *b.borrow_mut() = Some((scene.id, tex.clone())));
     Some(tex)
 }
 

@@ -46,6 +46,7 @@ mod modes;
 mod typewriter;
 mod import_sources;
 mod onboarding;
+mod scenes;
 mod wallpaper;
 mod schedule;
 #[cfg(target_os = "macos")]

@@ -73,7 +73,7 @@ impl Workspace {
             if let Some(k) = &e.meta.event { links.entry(k.clone()).or_default().push((e.id.clone(), e.title.clone())); }
             notes.push((e.meta.opened.max(e.meta.modified), e.id.clone(), e.title.clone()));
         }
-        notes.sort_by(|a, b| b.0.cmp(&a.0));
+        notes.sort_by_key(|a| std::cmp::Reverse(a.0));
         let notes = notes.into_iter().map(|(_, id, t)| (id, t)).collect();
         folders.sort_by_key(|(n, _)| n.to_lowercase());
         self.schedule.update(cx, |s, _| { s.links = links; s.notes = notes; s.folders = folders; });
