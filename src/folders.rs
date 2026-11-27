@@ -253,11 +253,15 @@ impl Workspace {
             .text_color(crate::ui::crumb_page()).child(ui_text(title)))
     }
 
-    /// The folder shown when no page is picked (`View::Default`): the documents folder, else the first top-level folder.
+    /// The folder shown when no page is picked (`View::Default`): the documents folder, else the first
+    /// top-level folder; one with nothing in it gives way to the first that has notes (an empty
+    /// library left where the notes were before they moved made 主页 look as if they were gone).
     pub(crate) fn default_folder(&self) -> Option<String> {
         let tops = self.store.shown_tops();
         let docs = crate::store::Store::legacy_dir();
-        tops.iter().find(|r| r.2 == docs).or(tops.first()).map(|r| crate::shared_store::top_row(&r.0))
+        let has = |k: &str| !self.level_entries(Some(&crate::shared_store::top_row(k))).is_empty();
+        let first = tops.iter().find(|r| r.2 == docs).or(tops.first());
+        first.filter(|r| has(&r.0)).or_else(|| tops.iter().find(|r| has(&r.0))).or(first).map(|r| crate::shared_store::top_row(&r.0))
     }
 
     /// A folder's page: one header row (the path on the left, the actions on
