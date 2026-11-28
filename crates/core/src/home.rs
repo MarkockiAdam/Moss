@@ -341,6 +341,23 @@ impl Home {
 
     pub fn store(&mut self, key: &str) -> Option<&mut Store> { self.folders.iter_mut().find(|r| r.key == key)?.store.as_mut() }
 
+    /// 移到另一个顶层文件夹 (W7): `id` (a folder: with all it holds) written into folder `parent` of
+    /// top-level folder `to` (`None`: its top), then sent to its own top-level folder's 回收站; the
+    /// copy's id. When the original cannot go, the copy goes instead, so nothing is there twice.
+    pub fn move_across(&mut self, id: &str, to: &str, parent: Option<&str>) -> anyhow::Result<String> {
+        let from = self.owner(id).ok_or_else(|| anyhow::anyhow!("文档或文件夹不存在"))?;
+        anyhow::ensure!(from != to, "已在这个文件夹里");
+        let i = self.folders.iter().position(|r| r.key == from && r.store.is_some()).ok_or_else(|| anyhow::anyhow!("文件夹没有打开"))?;
+        let j = self.folders.iter().position(|r| r.key == to && r.store.is_some()).ok_or_else(|| anyhow::anyhow!("文件夹没有打开"))?;
+        let (a, b) = if i < j { let (l, r) = self.folders.split_at_mut(j); (&mut l[i], &mut r[0]) } else { let (l, r) = self.folders.split_at_mut(i); (&mut r[0], &mut l[j]) };
+        let (src, dst) = (a.store.as_mut().unwrap(), b.store.as_mut().unwrap());
+        let new = src.copy_across(dst, id, parent)?;
+        let (_, gone) = src.delete_many(&src.subtree_items(id));
+        if let Err(e) = gone { let _ = dst.delete_many(&dst.subtree_items(&new)); return Err(e); }
+        self.owner.clear();
+        Ok(new)
+    }
+
     /// The top-level folder holding `path`, if one does.
     pub fn folder_of_path(&self, path: &Path) -> Option<&TopFolder> {
         let path = canonical(path);

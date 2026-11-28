@@ -97,6 +97,7 @@ mod trash;
 mod tree;
 mod entries;
 mod tree_writes;
+mod move_across;
 mod ui;
 mod update;
 #[cfg(target_family = "wasm")]

@@ -353,7 +353,9 @@ impl Workspace {
         if !d.started { self.folder_drag.active = None; cx.notify(); return; }
         let b = self.list_scroll.bounds();
         let cancel = cancel || d.at.x < b.left() || d.at.x > b.right() || d.at.y < b.top() || d.at.y > b.bottom();
-        let reorder = !cancel && sorted && held.as_ref() == Some(&d.parent);
+        // Into another top-level folder: written there by `move_across`, the row settling as it lands.
+        let across = if cancel { None } else { d.parent.clone().filter(|p| self.store.top_of(p).is_some_and(|t| Some(t) != self.store.top_of(&d.id))) };
+        let reorder = !cancel && across.is_none() && sorted && held.as_ref() == Some(&d.parent);
         let cancel = cancel || reorder;
         let before = rows.get(d.index).filter(|r| r.entry.meta.parent == d.parent).map(|r| r.entry.id.clone());
         let mut movement = PendingMove { id: d.id.clone(), parent: d.parent.clone(), before, history: 0, joined: false };
@@ -379,7 +381,8 @@ impl Workspace {
         self.folder_drag.slot = None;
         // A folder carried open comes back open: its rows open out under it.
         if self.expanded.contains(&movement.id) { self.folder_drag.reopen = Some(movement.id.clone()); }
-        if !cancel {
+        if let Some(parent) = across { self.move_across(vec![movement.id.clone()], parent, cx); }
+        else if !cancel {
             if let Some(parent) = &movement.parent { self.expanded.insert(parent.clone()); }
             let file_before = self.entries.to_vec();
             self.apply_tree_move(&movement);
@@ -393,6 +396,7 @@ impl Workspace {
 
     /// Put `id` last in `folder` (a drop on a folder card), saved like a sidebar drop.
     pub(crate) fn move_into_folder(&mut self, id: &str, folder: &str, cx: &mut Context<Self>) {
+        if self.crosses_tops(id, Some(folder)) { return self.move_across(vec![id.to_string()], folder.to_string(), cx); }
         let mut movement = PendingMove { id: id.to_string(), parent: Some(folder.to_string()), before: None, history: 0, joined: false };
         let file_before = self.entries.to_vec();
         self.apply_tree_move(&movement);

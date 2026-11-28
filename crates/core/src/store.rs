@@ -547,6 +547,8 @@ pub const ASSETS: &str = ".assets";
 
 #[path = "folders.rs"]
 mod folders;
+#[path = "across.rs"]
+mod across;
 #[path = "subdocs.rs"]
 mod subdocs;
 

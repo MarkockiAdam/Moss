@@ -1,8 +1,8 @@
 //! The top-level folders the windows share: every top-level folder's library behind one
 //! handle. A call about a document goes to the top-level folder it is in; a new one goes
 //! into its folder's top-level folder, else the top-level folder of the document in front (`active`),
-//! else the first top-level folder. Nothing here crosses top-level folders: moves and links stay
-//! inside one (docs/design/workspaces.md, W6 / W7).
+//! else the first top-level folder. Links stay inside one (docs/design/workspaces.md, W6); a move
+//! into another goes through `move_across` (W7), the rest stay inside one.
 
 use crate::store::*;
 use crate::model::Document;
@@ -390,7 +390,14 @@ impl SharedStore {
         let (parent, before) = (self.real_parent(parent), self.real_parent(before));
         self.on_res(id, |s| s.move_in_tree(id, parent, before))
     }
-    /// Moves stay inside a top-level folder for now (W7).
+    /// 移到另一个顶层文件夹 (W7): `id` into `parent`, a folder or a top-level folder's row of another
+    /// top-level folder; the copy's id there (`Home::move_across`).
+    pub fn move_across(&self, id: &str, parent: &str) -> Result<String> {
+        let (to, real) = match top_of_row(parent) { Some(k) => (k.to_string(), None), None => (self.top_of(parent).ok_or_else(no_folder)?, Some(parent)) };
+        self.0.borrow_mut().ws.move_across(id, &to, real)
+    }
+    pub fn has(&self, id: &str) -> bool { self.on(id, |s| s.has(id)).unwrap_or(false) }
+    /// A drop through `move_in_tree` stays inside a top-level folder; one into another goes through `move_across` (W7).
     pub fn same_top(&self, id: &str, parent: Option<&str>) -> Result<()> {
         // With top-level folders as rows, the very top is no top-level folder's: nothing goes there.
         let stray = parent.is_none() && self.top_rows();
