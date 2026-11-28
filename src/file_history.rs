@@ -5,9 +5,10 @@ use std::collections::{HashMap, VecDeque};
 #[derive(Clone)]
 pub(crate) struct Record { token: u64, pub label: &'static str, changes: Vec<FileDelta>, entries: Vec<(Option<Entry>, Option<Entry>)>, pub across: Vec<Across> }
 /// One page or folder moved to another top-level folder (W7): its original, now in its old
-/// folder's 回收站, the copy it left in folder `parent` (a folder, or a top-level folder's row).
+/// folder's 回收站, the copy it left in folder `parent` (a folder, or a top-level folder's row),
+/// and each id it moved → its copy's, which mentions were pointed to.
 #[derive(Clone)]
-pub(crate) struct Across { pub original: String, pub copy: String, pub parent: String }
+pub(crate) struct Across { pub original: String, pub copy: String, pub parent: String, pub ids: HashMap<String, String> }
 #[derive(Default)]
 pub(crate) struct FileHistory {
     undo: Vec<Record>, redo: Vec<Record>, next: u64,

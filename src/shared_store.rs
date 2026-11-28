@@ -9,7 +9,7 @@ use crate::model::Document;
 use anyhow::Result;
 use fdl_core::vfs::PathExt as _;
 use fdl_core::home::{AddError, RenameError, TopFolder, Home};
-use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::{atomic::{AtomicBool, Ordering}, Arc}};
+use std::{cell::RefCell, collections::HashMap, path::{Path, PathBuf}, rc::Rc, sync::{atomic::{AtomicBool, Ordering}, Arc}};
 
 struct Shared {
     ws: Home,
@@ -391,13 +391,14 @@ impl SharedStore {
         self.on_res(id, |s| s.move_in_tree(id, parent, before))
     }
     /// 移到另一个顶层文件夹 (W7): `id` into `parent`, a folder or a top-level folder's row of another
-    /// top-level folder; the copy's id there (`Home::move_across`).
-    pub fn move_across(&self, id: &str, parent: &str) -> Result<String> {
+    /// top-level folder; the copy, and the pages whose mentions follow it (`Home::move_across`).
+    pub fn move_across(&self, id: &str, parent: &str) -> Result<fdl_core::home::Moved> {
         let (to, real) = match top_of_row(parent) { Some(k) => (k.to_string(), None), None => (self.top_of(parent).ok_or_else(no_folder)?, Some(parent)) };
         self.0.borrow_mut().ws.move_across(id, &to, real)
     }
-    /// `move_across` undone: `copy` to its 回收站, `original` back from its own (`Home::move_back`).
-    pub fn move_back(&self, copy: &str, original: &str) -> Result<()> { self.0.borrow_mut().ws.move_back(copy, original) }
+    /// `move_across` undone: `copy` to its 回收站, `original` back from its own, mentions with it
+    /// (`Home::move_back`); how many pages' mentions changed.
+    pub fn move_back(&self, copy: &str, original: &str, ids: &HashMap<String, String>) -> Result<usize> { self.0.borrow_mut().ws.move_back(copy, original, ids) }
     pub fn has(&self, id: &str) -> bool { self.on(id, |s| s.has(id)).unwrap_or(false) }
     /// A drop through `move_in_tree` stays inside a top-level folder; one into another goes through `move_across` (W7).
     pub fn same_top(&self, id: &str, parent: Option<&str>) -> Result<()> {

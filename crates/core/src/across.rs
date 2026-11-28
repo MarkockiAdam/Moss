@@ -5,25 +5,62 @@
 use super::*;
 
 impl Store {
-    /// Writes `id` (a folder: with everything in it) into folder `parent` of `to`; the copy's id.
-    /// Nothing is left in `to` when it fails.
-    pub fn copy_across(&self, to: &mut Store, id: &str, parent: Option<&str>) -> Result<String> {
+    /// Writes `id` (a folder: with everything in it) into folder `parent` of `to`: each id it
+    /// copied → its copy's. Nothing is left in `to` when it fails.
+    pub fn copy_across(&self, to: &mut Store, id: &str, parent: Option<&str>) -> Result<HashMap<String, String>> {
         let new = self.copy_one(to, id, parent)?;
-        if self.index[id].folder.is_some() && let Err(e) = self.copy_children(to, id, &new) {
+        let mut ids = HashMap::from([(id.to_string(), new.clone())]);
+        if self.index[id].folder.is_some() && let Err(e) = self.copy_children(to, id, &new, &mut ids) {
             let (_, _) = to.delete_many(&to.subtree_items(&new));
             return Err(e);
         }
-        Ok(new)
+        Ok(ids)
     }
 
-    fn copy_children(&self, to: &mut Store, id: &str, new: &str) -> Result<()> {
+    fn copy_children(&self, to: &mut Store, id: &str, new: &str, ids: &mut HashMap<String, String>) -> Result<()> {
         let mut kids: Vec<(&String, &Meta)> = self.index.iter().filter(|(k, m)| m.parent.as_deref() == Some(id) && self.index_has(k)).collect();
         kids.sort_by(|a, b| (a.1.place(), a.0).cmp(&(b.1.place(), b.0)));
         for (k, m) in kids {
             let made = self.copy_one(to, k, Some(new))?;
-            if m.folder.is_some() { self.copy_children(to, k, &made)?; }
+            ids.insert(k.clone(), made.clone());
+            if m.folder.is_some() { self.copy_children(to, k, &made, ids)?; }
         }
         Ok(())
+    }
+
+    /// @ mentions of a page in `ids` (its id → the id it has now) point to it again, in every page
+    /// here but those in `ids` (they are going away). How many pages were written. A mention of a
+    /// page in another top-level folder is kept by its id, so it still finds it there.
+    pub fn retarget_mentions(&mut self, ids: &HashMap<String, String>) -> usize {
+        let pages: Vec<String> = self.index.iter()
+            .filter(|(k, m)| m.folder.is_none() && !m.local() && m.kind == DocKind::Doc && !m.markdown && !ids.contains_key(*k)
+                && self.parsed_now(k).is_none_or(|p| p.links.iter().any(|l| ids.contains_key(&l.target))))
+            .map(|(k, _)| k.clone()).filter(|k| self.index_has(k)).collect();
+        let Ok(_lock) = self.begin_write() else { return 0 };
+        let mut n = 0;
+        for id in pages {
+            let Ok(mut doc) = self.load(&id) else { continue };
+            let mut changed = false;
+            layout::each_inline(&mut doc, &mut |i| if let Some(l) = i.doc_link().cloned() && let Some(new) = ids.get(&l.id) {
+                *i = docxml::to_inline(crate::model::InlineKind::DocLink(crate::model::InlineDocLink { id: new.clone(), title: l.title }));
+                changed = true;
+            });
+            if !changed { continue; }
+            // Written as `relocate` writes links: the page keeps its time, as nobody edited it.
+            let (path, out) = (self.path(&id), self.serialize_doc(&id, &doc, None));
+            match write_atomic_then(&path, out.as_bytes(), true) {
+                Ok(()) => { self.loaded.borrow_mut().insert(id.clone(), out); self.parsed.remove(&id); n += 1; }
+                Err(e) => self.warnings.push(format!("未能更新文档中的链接（{}）：{e}", self.index[&id].rel)),
+            }
+        }
+        n
+    }
+
+    /// What `list` read in `id`, if its file is still as it was then.
+    fn parsed_now(&self, id: &str) -> Option<&Parsed> {
+        let (t, len, p) = self.parsed.get(id)?;
+        let md = crate::vfs::metadata(self.path(id)).ok()?;
+        (md.modified().ok()? == *t && md.len() == *len).then_some(p)
     }
 
     /// One page, or an empty folder, in `to`.
@@ -134,7 +171,7 @@ mod tests {
         let _ = a.list();
         let dest = b.create_folder("Inbox", None).unwrap();
 
-        let new = a.copy_across(&mut b, &folder, Some(&dest)).unwrap();
+        let new = a.copy_across(&mut b, &folder, Some(&dest)).unwrap()[&folder].clone();
         let listed = b.list();
         let inside: Vec<&Entry> = listed.iter().filter(|e| e.meta.parent.as_deref() == Some(new.as_str())).collect();
         assert_eq!(inside.len(), 2);

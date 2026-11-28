@@ -31,30 +31,40 @@ impl Workspace {
         let tree = crate::tree::Tree::new(&self.entries);
         let moving: Vec<String> = ids.iter().flat_map(|id| tree.subtree(id)).collect();
         if self.edited_elsewhere(&moving, window, cx) { return; }
-        let open = self.current.clone().filter(|c| moving.contains(c));
-        if open.is_some() {
+        // The open page is written first, moving or not: a mention in it may be rewritten.
+        if self.current.is_some() {
             let (later, to) = (ids.clone(), parent.clone());
             if !self.save_before(cx, move |w, window, cx| w.move_across_now(later, to, window, cx)) { return; }
         }
+        let open = self.current.clone();
+        let place = self.row_name(&parent);
         let Some(guard) = self.store.begin_file_task() else { return };
-        let (mut reopen, mut failed, mut moved) = (None, None, vec![]);
+        let (mut reopen, mut failed, mut moved, mut relinked) = (None, None, vec![], 0);
         for id in &ids {
             match self.store.move_across(id, &parent) {
-                Ok(new) => {
-                    if open.as_deref() == Some(id.as_str()) { reopen = Some(new.clone()) }
-                    moved.push(Across { original: id.clone(), copy: new, parent: parent.clone() });
+                Ok(m) => {
+                    if let Some(c) = open.as_ref().and_then(|o| m.ids.get(o)) { reopen = Some(c.clone()) }
+                    relinked += m.relinked;
+                    moved.push(Across { original: id.clone(), copy: m.copy, parent: parent.clone(), ids: m.ids });
                 }
                 Err(e) => { failed = Some(e); break }
             }
         }
         drop(guard);
         self.remember_across(moved, crate::settings::tr("移到另一个文件夹", "Move to another folder"));
-        self.across_landed(&moving, reopen, Some(parent), window, cx);
+        self.across_landed(&moving, reopen, relinked > 0, Some(parent), window, cx);
         match failed {
-            None => self.show_toast(crate::settings::tr("已移到另一个文件夹，原件在原文件夹的回收站里", "Moved to the other folder. The original is in its old folder's Trash."), cx),
+            None => self.show_toast(&moved_note(&place, relinked), cx),
             Some(e) => self.show_toast_kind(ToastKind::Error, &crate::localized_format!("移动失败：{}", "Could not move: {}", crate::settings::diagnostic(&e.to_string())), cx),
         }
         cx.notify();
+    }
+
+    /// What the sidebar calls row `id`: a folder's name, or a top-level folder's.
+    fn row_name(&self, id: &str) -> String {
+        if let Some(e) = self.entries.iter().find(|e| e.id == id) { return e.title.clone(); }
+        let key = id.strip_prefix("top:").unwrap_or(id);
+        self.store.top_folders().into_iter().find(|f| f.0 == key).map(|f| f.1).unwrap_or_default()
     }
 
     /// ⌘Z (or ⇧⌘Z) on a cross-folder move: each copy goes to its 回收站 and its original comes
@@ -66,15 +76,18 @@ impl Workspace {
         if self.edited_elsewhere(&going, window, cx) { self.file_history.requests.clear(); return; }
         let Some(guard) = self.store.begin_file_task() else { self.file_history.requests.clear(); return };
         let open = self.current.clone();
-        let (mut reopen, mut failed, mut done) = (None, None, record.clone());
+        let (mut reopen, mut failed, mut done, mut relinked) = (None, None, record.clone(), 0);
         done.across.clear();
         let mut rest = record.across.clone();
         if !redo { rest.reverse(); }
         while let Some(mut a) = (!rest.is_empty()).then(|| rest.remove(0)) {
-            let result = if redo { self.store.move_across(&a.original, &a.parent).map(|n| a.copy = n) } else { self.store.move_back(&a.copy, &a.original) };
-            if let Err(e) = result { rest.insert(0, a); failed = Some(e); break; }
-            let (from, to) = if redo { (&a.original, &a.copy) } else { (&a.copy, &a.original) };
-            if open.as_ref() == Some(from) { reopen = Some(to.clone()); }
+            let result = if redo {
+                self.store.move_across(&a.original, &a.parent).map(|m| { a.copy = m.copy; a.ids = m.ids; m.relinked })
+            } else { self.store.move_back(&a.copy, &a.original, &a.ids) };
+            match result { Ok(n) => relinked += n, Err(e) => { rest.insert(0, a); failed = Some(e); break; } }
+            // The open page, if it moved: where it is now.
+            let to = open.as_ref().and_then(|o| if redo { a.ids.get(o).cloned() } else { a.ids.iter().find(|(_, c)| *c == o).map(|(k, _)| k.clone()) });
+            if to.is_some() { reopen = to; }
             done.across.push(a);
         }
         drop(guard);
@@ -83,7 +96,7 @@ impl Workspace {
         let mut stay = record;
         stay.across = rest;
         self.across_done(done, stay, redo);
-        self.across_landed(&going, reopen, None, window, cx);
+        self.across_landed(&going, reopen, relinked > 0, None, window, cx);
         match failed {
             None => self.show_toast(&format!("{}{}", if redo { crate::settings::tr("已重做：", "Redone: ") } else { crate::settings::tr("已撤销：", "Undone: ") }, label), cx),
             Some(e) => {
@@ -108,8 +121,13 @@ impl Workspace {
     }
 
     /// The sidebar after pages in `gone` left for another top-level folder: listed again, the
-    /// open page closed if it went, or opened where it is now (`reopen`).
-    fn across_landed(&mut self, gone: &[String], reopen: Option<String>, expand: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    /// open page closed if it went, or opened where it is now (`reopen`); read again when
+    /// mentions were rewritten (`relinked`), as one in it may be.
+    fn across_landed(&mut self, gone: &[String], mut reopen: Option<String>, relinked: bool, expand: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if relinked && reopen.is_none() && let Some(c) = self.current.clone().filter(|c| self.store.has(c)) {
+            reopen = Some(c);
+            self.save_task = None; self.unsaved = false; self.current = None; self.editor = None; self.editor_sub = None;
+        }
         if self.current.as_ref().is_some_and(|c| !self.store.has(c)) {
             self.save_task = None; self.unsaved = false; self.current = None; self.editor = None; self.editor_sub = None;
         }
@@ -120,5 +138,15 @@ impl Workspace {
         if let Some(p) = expand { self.expanded.insert(p); }
         match &reopen { Some(n) => self.open(n, window, cx), None if self.current.is_none() && self.view == View::Doc => self.view = View::Default, None => {} }
         self.sync_sub_pages(cx);
+    }
+}
+
+/// The toast after a move: where it went, and that links to it still lead there.
+fn moved_note(place: &str, relinked: usize) -> String {
+    let place = crate::settings::display_title(place);
+    match relinked {
+        0 => crate::localized_format!("已移到“{}”。按 ⌘Z 可以撤销。", "Moved to “{}”. Press ⌘Z to undo.", place),
+        1 => crate::localized_format!("已移到“{}”。另外 1 篇文档里指向它的链接已更新。", "Moved to “{}”. 1 page that links to it was updated.", place),
+        n => crate::localized_format!("已移到“{}”。另外 {} 篇文档里指向它的链接已更新。", "Moved to “{}”. {} pages that link to it were updated.", place, n),
     }
 }
