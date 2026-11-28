@@ -619,7 +619,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("重启更新", "Redémarrer"),
     ("即将更新", "Mise à jour imminente"),
     ("软件更新", "Mise à jour de logiciels"),
-    ("这个版本不能自动更新，请从网站下载新版本。", "Cette copie ne peut pas se mettre à jour seule. Téléchargez la nouvelle version depuis le site web."),
+    ("Moss 还不能自动更新，新版本发布在 GitHub 的 MarkockiAdam/Moss。", "Moss ne peut pas encore se mettre à jour seul. Les nouvelles versions sont publiées sur GitHub, dans MarkockiAdam/Moss."),
     ("正在检查更新…", "Recherche de mises à jour…"),
     ("已是最新版本", "Moss est à jour"),
     ("重启后完成更新，打开的文档会先保存。", "La mise à jour se termine au redémarrage. Les documents ouverts sont d’abord enregistrés."),

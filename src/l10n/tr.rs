@@ -607,7 +607,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("重启更新", "Yeniden Başlat"),
     ("即将更新", "Güncelleme yakında"),
     ("软件更新", "Yazılım Güncellemesi"),
-    ("这个版本不能自动更新，请从网站下载新版本。", "Bu kopya kendi kendini güncelleyemiyor. Yeni sürümü web sitesinden indirin."),
+    ("Moss 还不能自动更新，新版本发布在 GitHub 的 MarkockiAdam/Moss。", "Moss henüz kendini güncelleyemiyor. Yeni sürümler GitHub’da MarkockiAdam/Moss’ta yayımlanır."),
     ("正在检查更新…", "Güncellemeler denetleniyor…"),
     ("已是最新版本", "Moss güncel"),
     ("重启后完成更新，打开的文档会先保存。", "Güncelleme yeniden başlatıldığında tamamlanır. Açık belgeler önce kaydedilir."),

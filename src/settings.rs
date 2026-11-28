@@ -1586,10 +1586,11 @@ impl Workspace {
             .child(group("group-privacy", Some(tr("网络与隐私", "Network and privacy")), vec![
                 row(tr("自动下载网络图片", "Download web images"), desc(tr("关闭后不联网，网络图片显示为占位，点击单独加载。", "When off the app stays offline; web images show a placeholder you can click to load.")),
                     switch("pref-remote", p.remote_images).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.remote_images = !p.remote_images, cx)))).into_any_element(),
-                row(tr("自动检查更新", "Check for updates automatically"), desc(tr("只读取一份版本信息，不发送任何数据；新版本由你决定何时下载安装。", "Reads a version file and sends nothing about you; you decide when to download and install.")),
-                    switch("pref-update", p.auto_update).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.auto_update = !p.auto_update, cx)))).into_any_element(),
                 // 匿名使用统计 (Quiet.md's) is not shown: Moss sends none (`usage::on`).
-            ]))
+            ].into_iter().chain(crate::update::configured().then(|| {
+                row(tr("自动检查更新", "Check for updates automatically"), desc(tr("只读取一份版本信息，不发送任何数据；新版本由你决定何时下载安装。", "Reads a version file and sends nothing about you; you decide when to download and install.")),
+                    switch("pref-update", p.auto_update).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.auto_update = !p.auto_update, cx)))).into_any_element()
+            })).collect()))
             .into_any_element()
     }
 
@@ -1842,7 +1843,7 @@ impl Workspace {
 
 /// 关于 › 项目主页: the source repository, opened in the 打开链接 browser.
 /// Moss (fork): its own repository; upstream is github.com/s1dashu/quiet-md.
-const REPO: &str = "https://github.com/MarkockiAdam/quiet-md";
+const REPO: &str = "https://github.com/MarkockiAdam/Moss";
 
 /// The sidebar bar's 更新 pill, only while a new version is on offer:
 /// 更新 downloads it (the pill then fills with its progress), 重启更新
@@ -1879,7 +1880,7 @@ fn update_row(cx: &mut Context<Workspace>) -> Div {
     let state = crate::update::state(cx);
     let (title, detail): (SharedString, Option<SharedString>) = match &state {
         State::Idle => (tr("软件更新", "Software update").into(), None),
-        State::Unsupported => (tr("软件更新", "Software update").into(), desc(tr("这个版本不能自动更新，请从网站下载新版本。", "This copy cannot update itself. Download new versions from the website."))),
+        State::Unsupported => (tr("软件更新", "Software update").into(), desc(tr("Moss 还不能自动更新，新版本发布在 GitHub 的 MarkockiAdam/Moss。", "Moss can’t update itself yet. New versions are released at MarkockiAdam/Moss on GitHub."))),
         State::Checking => (tr("正在检查更新…", "Checking for updates…").into(), None),
         State::Current => (tr("已是最新版本", "Moss is up to date").into(), None),
         State::Available(m) => (crate::localized_format!("新版本 {} 可用", "Version {} is available", m.version).into(), None),

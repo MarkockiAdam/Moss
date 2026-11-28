@@ -24,6 +24,12 @@
 //! asks for no newer version, or names a version the manifest does not offer
 //! yet forces nothing. Copies before this one never read the file.
 //!
+//! Moss (fork): download.quiet.md and packaging/update-key.pub are Quiet.md's, and a Quiet.md
+//! package signed with that key passes every check above: Moss would install Quiet.md over
+//! itself (its 强制更新 policy too). So Moss has no update server (`OWN_SERVER`): a copy says it
+//! cannot update itself and reads nothing from download.quiet.md, until Moss publishes its own
+//! packages with its own key.
+//!
 //! `QUIET_MD_UPDATE_URL` points the check at another folder (testing; it also
 //! enables the check in unsigned builds, and allows http and any host). The public key can be replaced at
 //! build time with `QUIET_MD_UPDATE_PUBKEY`.
@@ -434,10 +440,17 @@ pub(crate) fn newer(a: &str, b: &str) -> bool {
     a > b
 }
 
+/// Moss (fork) publishes no update packages yet: see the top of this file.
+const OWN_SERVER: bool = false;
+
+/// Whether this copy has anywhere to look for updates (Settings shows 自动检查更新 only then).
+pub(crate) fn configured() -> bool { OWN_SERVER || override_url().is_some() }
+
 /// This copy can replace itself: an installed, release-signed build.
 fn supported() -> bool {
     if platform().is_none() || public_key().is_none() { return false }
     if override_url().is_some() { return true }
+    if !OWN_SERVER { return false }
     if crate::devtools::scripted() { return false }
     #[cfg(target_os = "macos")]
     { app_bundle().is_some_and(|app| team(&app).is_some()) }
@@ -831,6 +844,16 @@ mod tests {
     use super::{download_verified, newer, offers, policy_comment, reg_proxy, required_version, scutil_proxy, signed, uncached, validate, verify_policy, Manifest, Policy, Proxy};
 
     fn proxy(url: &str, bypass: &str) -> Option<Proxy> { Some(Proxy { url: url.into(), bypass: bypass.into() }) }
+
+    #[test]
+    fn moss_never_asks_quiet_md_for_an_update() {
+        // Quiet.md's packages pass its key's checks: without a server of Moss's own, nothing is read.
+        use super::{configured, fetch_manifest, fetch_required, supported, Error, REDIRECT};
+        if std::env::var_os("QUIET_MD_UPDATE_URL").is_none() && REDIRECT.get().is_none() {
+            assert!(!configured() && !supported());
+            assert!(matches!(fetch_manifest(), Err(Error::Unsupported)) && matches!(fetch_required(), Err(Error::Unsupported)));
+        }
+    }
 
     #[test]
     fn macos_proxy_settings() {
