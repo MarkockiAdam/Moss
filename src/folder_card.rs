@@ -443,7 +443,12 @@ impl Workspace {
                     .tip(crate::settings::tr("新建文档", "New document"), None)
                     .child(crate::design::icon("plus", 16., crate::design::color::muted_foreground()).with_transformation(Transformation::scale(size(0.7 + 0.3 * reveal, 0.7 + 0.3 * reveal))))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |w, _, window, cx| { cx.stop_propagation(); w.new_child(&new_id, window, cx); })))
+                    .on_click(cx.listener(move |w, _, window, cx| {
+                        cx.stop_propagation();
+                        // A top-level folder's card (Home, fork): written into that folder, as its page's "+" does.
+                        if crate::shared_store::top_of_row(&new_id).is_some() { w.create_doc(crate::settings::quick_new_markdown(), Some(new_id.clone()), window, cx) }
+                        else { w.new_child(&new_id, window, cx) }
+                    })))
                 .child(self.card_more(e, format!("page-fmore-{id}"), cx).variant(crate::design::ButtonVariant::Outline).sized(crate::design::ButtonSize::Tool).rounded_full().opacity(reveal)));
         // 批量管理: checked like a document card, its box where a card's is (12 into the folder's body).
         let check = self.card_check(e).map(|c| div().absolute().left(px(12.)).top(px(TAB * h + 12. + lift)).child(c));
@@ -484,6 +489,8 @@ impl Workspace {
     /// anywhere else it takes the gap the others opened for it (Finder's icon
     /// view: the half of a card the pointer is on says before or after it).
     pub(crate) fn arm_card_drag(&mut self, id: &str, at: Point<Pixels>, _cx: &mut Context<Self>) {
+        // Home's cards are the top-level folders themselves (fork): opened, not carried.
+        if self.view == crate::app::View::Default { return }
         let Some(origin) = self.folder_page.folders.bounds.borrow().get(id).copied() else { return };
         let grab = (((at.x - origin.left()) / origin.size.width).clamp(0., 1.), ((at.y - origin.top()) / origin.size.height).clamp(0., 1.));
         let r = [f32::from(origin.left()), f32::from(origin.top()), f32::from(origin.size.width), f32::from(origin.size.height)];
@@ -790,7 +797,7 @@ impl Workspace {
 
     /// `file_drag_move` from a position and the dragged paths (scripted runs too).
     pub(crate) fn file_drag_at(&mut self, at: Point<Pixels>, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
-        if !matches!(self.view, crate::app::View::Default | crate::app::View::Folder) { return; }
+        if self.view != crate::app::View::Folder { return; }
         let fresh = self.folder_page.folders.file_drop.as_ref().is_none_or(|d| d.landed.is_some());
         if fresh { self.folder_page.folders.file_drop = Some(FileDrop::new(paths)); }
         let shown = self.level_entries(self.folder_current.as_deref());

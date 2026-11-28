@@ -82,10 +82,8 @@ pub(crate) fn footer_row(id: &'static str, glyph: &'static str, label: &'static 
 }
 
 impl Workspace {
-    /// Home is showing (fork): the default page, or a top-level folder's page.
-    pub(crate) fn home_page(&self) -> bool {
-        self.view == View::Default || (self.view == View::Folder && self.folder_current.as_deref().and_then(crate::shared_store::top_of_row).is_some())
-    }
+    /// Home is showing (fork): every open top-level folder (`render_home`).
+    pub(crate) fn home_page(&self) -> bool { self.view == View::Default }
 }
 
 /// A place at the top of the sidebar (Home, 课表): a footer row that stays lit while it is open.

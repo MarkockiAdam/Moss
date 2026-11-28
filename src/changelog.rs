@@ -16,18 +16,17 @@ const REAL_FOLDERS: &str = "文档库改为真实文件夹，以标题命名，�
 /// Each version's notes: (version, [(中文, English)]). Only the running
 /// version's are shown; a version without notes shows nothing.
 const NOTES: &[(&str, &[(&str, &str)])] = &[
+    // Moss (fork): its own notes for the version it shares with Quiet.md.
     ("0.2.0", &[
-        ("侧栏按顶层文件夹分组，文件夹页就是起点；标题栏按钮重新排列", "The sidebar groups your top-level folders, each folder's page is where you start, and the header buttons are rearranged"),
-        ("数据库正式开放：从新建菜单、/ 菜单或 CSV 新建", "Databases are here: make one from the New menu, the / menu or a CSV file"),
-        ("「…」菜单里新增专注模式、打字机模式和段落聚焦", "Focus Mode, Typewriter Mode and Paragraph Focus in the … menu"),
-        ("「显示」› 放大 / 缩小只缩放正文，正文字号可以自定义", "View › Zoom In / Out scale the note's text only; Text size takes a custom size"),
-        ("命令行工具 quiet 和设置 › 连接 Agent，让 AI Agent 读写文档库", "The quiet command-line tool and Settings › Agent Connector let AI agents work in your library"),
-        ("深色模式更清晰，可以在「显示」菜单里切换", "Clearer dark mode, switched from the View menu"),
-        ("全新的菜单、按钮、滚动条和图标", "New menus, buttons, scrollbars and icons"),
-        ("回收站可以设置几天后自动删除", "Choose how many days the Trash keeps deleted pages"),
-        ("页面和文件夹可以移到另一个顶层文件夹；收藏并入置顶", "Move pages and folders into another top-level folder; Favorites fold into Pinned"),
-        ("Windows 和 Linux 上粘贴保留格式；快捷键可以清除", "Pasting keeps formatting on Windows and Linux; any shortcut can be cleared"),
-        ("导入思源笔记；子文档、窗口保持在最前、中英文自动空格", "Import from SiYuan; child pages, Keep Window on Top, spaces between Chinese and English"),
+        ("主页显示你打开的所有文件夹，侧栏顶部还有课表", "Home shows every folder you have open, with Schedule beside it at the top of the sidebar"),
+        ("课表：课程、作业和考试，可与 Google 和 iCloud 日历同步", "Schedule: classes, assignments and exams, synced with your Google and iCloud calendars"),
+        ("笔记可以关联到某节课、某项作业或考试", "Link a note to a lecture, an assignment or an exam"),
+        ("二十幅像素场景，包括克拉科夫、巴黎、东京、纽约、伦敦、罗马和巴塞罗那（设置 › 外观）", "Twenty pixel scenes, including Kraków, Paris, Tokyo, New York, London, Rome and Barcelona (Settings › Appearance)"),
+        ("欢迎页可以随时再看一遍（⌘⌥⇧O），在那里也能挑场景", "See the welcome screen again any time (⌘⌥⇧O) and pick a scene there"),
+        ("文件夹可以设颜色", "Give folders a colour"),
+        ("用「打开文件夹」打开旧的 Quiet.md 文档库", "Open older Quiet.md libraries with Open Folder"),
+        ("页面和文件夹可以移到另一个顶层文件夹，⌘Z 撤销", "Move pages and folders into another top-level folder, with ⌘Z to undo"),
+        ("来自 Quiet.md 0.2.0：数据库、专注模式和打字机模式、更清晰的深色模式", "From Quiet.md 0.2.0: databases, Focus and Typewriter modes, and a clearer dark mode"),
     ]),
     ("0.1.14", &[
         ("查找替换支持正则表达式", "Find and replace supports regular expressions"),

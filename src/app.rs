@@ -2127,12 +2127,6 @@ pub(crate) const HEADER_ACTIONS_GAP: f32 = 2.;
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::devtools::frame_begin();
-        // No page picked: the default folder's page; with no folder open, the empty state.
-        if self.view == View::Default && let Some(row) = self.default_folder() {
-            self.folder_current = Some(row.clone());
-            self.view = View::Folder;
-            self.expanded.insert(row);
-        }
         crate::design::menu::set_viewport(window);
         self.sync_note_rows();
         // The menu bar is the front window's: a Markdown file's 插入 / 格式 leave out what it can't hold.
@@ -2232,7 +2226,8 @@ impl Render for Workspace {
                         .children(self.render_shortcuts(cx)),
                 )
                 .into_any_element(),
-            View::Default => self.render_empty(cx),
+            // No page picked: Home (fork), every open top-level folder; with none open, the empty state.
+            View::Default => self.render_home(window, cx),
             View::Folder => self.render_folder(window, cx),
             View::Trash => self.render_trash(cx),
             View::Settings => self.render_settings(cx),

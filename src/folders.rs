@@ -226,6 +226,17 @@ impl Workspace {
         first.filter(|r| has(&r.0)).or_else(|| tops.iter().find(|r| has(&r.0))).or(first).map(|r| crate::shared_store::top_row(&r.0))
     }
 
+    /// Home (fork): every top-level folder open in the sidebar as a folder card, in the sidebar's
+    /// order; a card opens its folder's page. With none open, the empty state.
+    pub(crate) fn render_home(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let tops: Vec<String> = self.store.shown_tops().into_iter().map(|r| crate::shared_store::top_row(&r.0)).collect();
+        if tops.is_empty() { return self.render_empty(cx); }
+        let cards: std::rc::Rc<Vec<crate::store::Entry>> = std::rc::Rc::new(tops.iter().filter_map(|row| self.entries.iter().find(|e| &e.id == row).cloned()).collect());
+        let title = div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(ui_text(tr("主页", "Home")).optical());
+        let header = crate::trash::page_header_with(self, title, 18., cx);
+        div().size_full().flex().flex_col().child(header).child(self.render_page_grid(&cards, window, cx)).into_any_element()
+    }
+
     /// A folder's page: one header row (the path on the left, the actions on
     /// the right), then its contents in the view picked.
     pub(crate) fn render_folder(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
