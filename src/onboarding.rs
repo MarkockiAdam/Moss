@@ -202,57 +202,8 @@ static GRAIN: std::sync::LazyLock<std::sync::Arc<RenderImage>> = std::sync::Lazy
 
 // ---- syncing
 
-/// Whether macOS keeps `path` (or the nearest folder above it that exists)
-/// in iCloud; this also covers Documents with 桌面与文稿 syncing on.
-#[cfg(target_os = "macos")]
-pub(crate) fn ubiquitous(path: &Path) -> bool {
-    use fdl_core::vfs::PathExt as _;
-    use objc::runtime::{BOOL, NO, Object};
-    use objc::{class, msg_send, sel, sel_impl};
-    #[link(name = "Foundation", kind = "framework")]
-    unsafe extern "C" { static NSURLIsUbiquitousItemKey: *mut Object; }
-    let mut p = path;
-    while !p.fs_exists() { match p.parent() { Some(q) => p = q, None => return false } }
-    let s = p.to_string_lossy();
-    unsafe {
-        let ns: *mut Object = msg_send![class!(NSString), alloc];
-        let ns: *mut Object = msg_send![ns, initWithBytes:s.as_ptr() length:s.len() encoding:4usize];
-        let url: *mut Object = msg_send![class!(NSURL), fileURLWithPath:ns];
-        let _: () = msg_send![ns, release];
-        let mut value: *mut Object = std::ptr::null_mut();
-        let ok: BOOL = msg_send![url, getResourceValue:&mut value forKey:NSURLIsUbiquitousItemKey error:std::ptr::null_mut::<*mut Object>()];
-        if ok == NO || value.is_null() { return false }
-        let on: BOOL = msg_send![value, boolValue];
-        on != NO
-    }
-}
-
-/// A path as people know it: 文稿 › Quiet.md, iCloud 云盘 › Notes, Dropbox › …;
-/// deep ones keep their first and last two names.
-pub(crate) fn short_path(p: &Path) -> String {
-    let home = dirs::home_dir().unwrap_or_default();
-    let places: [(PathBuf, &str); 5] = [
-        (home.join("Library/Mobile Documents/com~apple~CloudDocs"), tr("iCloud 云盘", "iCloud Drive")),
-        (dirs::document_dir().unwrap_or_else(|| home.join("Documents")), tr("文稿", "Documents")),
-        (dirs::desktop_dir().unwrap_or_else(|| home.join("Desktop")), tr("桌面", "Desktop")),
-        (dirs::download_dir().unwrap_or_else(|| home.join("Downloads")), tr("下载", "Downloads")),
-        (home.join("Library/Mobile Documents"), "iCloud"),
-    ];
-    let names = |r: &Path| r.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>();
-    let (base, rest): (String, Vec<String>) = if let Some((b, r)) = places.iter().find_map(|(b, n)| p.strip_prefix(b).ok().map(|r| (n.to_string(), names(r)))) { (b, r) }
-        else if let Ok(r) = p.strip_prefix(home.join("Library/CloudStorage")) {
-            let mut r = names(r);
-            let provider = if r.is_empty() { String::new() } else { r.remove(0) };
-            (provider.split('-').next().unwrap_or(&provider).to_string(), r)
-        }
-        else if let Ok(r) = p.strip_prefix(&home) { ("~".into(), names(r)) }
-        else { (String::new(), names(p).into_iter().filter(|c| c != "/").collect()) };
-    let rest = if rest.len() > 3 { vec![rest[0].clone(), "…".into(), rest[rest.len() - 2].clone(), rest[rest.len() - 1].clone()] } else { rest };
-    let mut parts = vec![];
-    if !base.is_empty() { parts.push(base) }
-    parts.extend(rest);
-    parts.join(" › ")
-}
+// `short_path` lives in `import_sources` (Quiet.md moved it there, with the iCloud probe).
+use crate::import_sources::short_path;
 
 /// A picked folder as a library, used as it is: its Markdown and DocxXML
 /// files show up as documents (#282). Only the home folder and a disk's
@@ -499,12 +450,12 @@ impl Onboarding {
         let home = crate::store::Store::legacy_dir();
         let new_top = (self.open.is_empty() && !fixed).then(|| self.root.clone());
         let existed = crate::guides::seeded(new_top.as_ref().unwrap_or(&home)).unwrap_or(false);
-        if fixed && !self.scripted { let _ = crate::guides::initialize(&home); }
-        let mut ws = fdl_core::home::Home::load();
+        if fixed && !self.scripted { let _ = crate::guides::initialize(&home, self.lang == crate::settings::Lang::Zh); }
+        let mut ws = fdl_core::top_folders::TopFolders::load();
         let mut failed: Vec<String> = vec![];
         if let Some(root) = &new_top {
-            let made = if self.scripted { Ok(()) } else { crate::guides::initialize(root) };
-            if let Err(e) = made.map_err(|e| e.to_string()).and_then(|_| ws.add(root).map(|_| ()).or_else(|e| match e { fdl_core::home::AddError::Open(_) => Ok(()), e => Err(e.to_string()) })) {
+            let made = if self.scripted { Ok(()) } else { crate::guides::initialize(root, self.lang == crate::settings::Lang::Zh) };
+            if let Err(e) = made.map_err(|e| e.to_string()).and_then(|_| ws.add(root).map(|_| ()).or_else(|e| match e { fdl_core::top_folders::AddError::Open(_) => Ok(()), e => Err(e.to_string()) })) {
                 self.error = Some(format!("{}{e}", tr("无法在这里创建文件夹：", "Couldn't create the folder here: ")));
                 return cx.notify();
             }
@@ -513,11 +464,11 @@ impl Onboarding {
         let siyuan: Vec<(PathBuf, Option<String>)> = self.imports().into_iter().filter(|(p, _)| fdl_core::siyuan::recognizes(p)).collect();
         let others: Vec<PathBuf> = self.open.iter().cloned().chain(if self.copy && new_top.is_some() { vec![] } else { self.imports().into_iter().map(|(p, _)| p).filter(|p| !siyuan.iter().any(|(s, _)| s == p)).collect() }).collect();
         for d in others {
-            if let Err(e) = ws.add(&d) && !matches!(e, fdl_core::home::AddError::Open(_) | fdl_core::home::AddError::Inside(_)) { failed.push(format!("{}：{e}", short_path(&d))); }
+            if let Err(e) = ws.add(&d) && !matches!(e, fdl_core::top_folders::AddError::Open(_)) { failed.push(format!("{}：{e}", short_path(&d))); }
         }
         PENDING.store(false, Ordering::Relaxed);
         let target = new_top.clone();
-        cx.set_global(crate::shared_store::SharedStore::with_workspace(ws));
+        cx.set_global(crate::shared_store::SharedStore::with_top_folders(ws));
         crate::settings::load();
         save_lang(self.lang);
         save_scene(self.scene);
@@ -543,7 +494,7 @@ impl Onboarding {
     fn hand_over(&mut self, existed: bool, import_error: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self._ticker = Task::ready(());
         if let Some((_, t)) = self.film_tex.take() { let _ = window.drop_image(t); }
-        let ws = crate::start(existed, self.scripted, Some(window), self.incoming.take().unwrap_or_default(), cx);
+        let ws = crate::start(existed, self.scripted, Some(window), fdl_core::top_folders::TopFolders::load, self.incoming.take().unwrap_or_default(), cx);
         let hotkey_error = (cfg!(target_os = "macos") && self.hotkey != crate::shortcuts::global_key())
             .then(|| crate::shortcuts::set_global(&self.hotkey, cx).err()).flatten().map(|e| e.to_string());
         if let Some(e) = hotkey_error.or(import_error) && let Some(ws) = ws {
@@ -611,7 +562,7 @@ impl Onboarding {
         let over = self.film.is_some();
         div().size_full().flex().flex_col().items_center().justify_center().px(px(48.)).pb(px(40.))
             .child(div().flex().flex_col().items_center().gap(px(12.))
-                .child(div().size(px(64.)).rounded(px(15.)).overflow_hidden().shadow(theme::shadow_card()).child(img(crate::settings::about_icon()).size_full()))
+                .child(div().size(px(64.)).rounded(px(15.)).overflow_hidden().shadow(crate::design::shadow::sm()).child(img(crate::settings::about_icon()).size_full()))
                 .child(lifted(over, 56., 64., true, false, "Moss"))
                 .child(lifted(over, 15., 23., false, true, tr("笔记、课表和作业，放在一个安静的地方。", "Notes, classes and deadlines in one calm place."))))
             .child(div().w_full().max_w(px(560.)).mt(px(40.)).flex().flex_col().gap(px(12.))
