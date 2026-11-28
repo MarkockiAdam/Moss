@@ -29,7 +29,7 @@ const fn s(id: &'static str, zh: &'static str, en: &'static str, asset: &'static
 }
 
 /// In the order the pickers show them; the meadow first, as the default.
-pub static SCENES: [Scene; 12] = [
+pub static SCENES: [Scene; 17] = [
     Scene { id: "meadow", zh: "草地", en: "Meadow", asset: film::FILM, light: None, dark: None },
     s("sakura", "樱花山丘", "Sakura Hill", "scenes/sakura.png", (0xfdf1ea, 0.42), (0x2e2129, 0.64)),
     s("night", "星夜", "Starry Night", "scenes/night.png", (0xe4e6f4, 0.72), (0x080c24, 0.6)),
@@ -42,6 +42,12 @@ pub static SCENES: [Scene; 12] = [
     s("lavender", "薰衣草田", "Lavender Fields", "scenes/lavender.png", (0xf8f5fb, 0.46), (0x211b30, 0.64)),
     s("zen", "锦鲤池", "Koi Pond", "scenes/zen.png", (0xeef5f0, 0.5), (0x10282a, 0.6)),
     s("aurora", "北极光", "Northern Lights", "scenes/aurora.png", (0xe8eef6, 0.74), (0x040814, 0.66)),
+    // Cities: each at its best-known view.
+    s("krakow", "克拉科夫", "Kraków", "scenes/krakow.png", (0xf4eef0, 0.6), (0x1e1c36, 0.62)),
+    s("paris", "巴黎", "Paris", "scenes/paris.png", (0xf6eff4, 0.56), (0x1a2150, 0.62)),
+    s("tokyo", "东京", "Tokyo", "scenes/tokyo.png", (0xf0eef6, 0.66), (0x0c1028, 0.62)),
+    s("newyork", "纽约", "New York", "scenes/newyork.png", (0xe9ecf6, 0.74), (0x060a1c, 0.62)),
+    s("sanfrancisco", "旧金山", "San Francisco", "scenes/sanfrancisco.png", (0xfbf2ea, 0.46), (0x1d2a40, 0.6)),
 ];
 
 /// The scene called `id`; the meadow for an empty or unknown one.
