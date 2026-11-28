@@ -358,6 +358,22 @@ impl Home {
         Ok(new)
     }
 
+    /// `move_across` undone (⌘Z): the copy `copy` goes to its 回收站 and `original` comes back
+    /// from its own, where it was. When the original cannot come back, neither does the copy go.
+    pub fn move_back(&mut self, copy: &str, original: &str) -> anyhow::Result<()> {
+        let changed = || anyhow::anyhow!("文件状态已改变，未执行撤销或重做");
+        let home = self.folders.iter_mut().position(|r| r.store.as_mut().is_some_and(|s| s.trashed(original))).ok_or_else(changed)?;
+        let s = self.store_of(copy).ok_or_else(changed)?;
+        let (_, gone) = s.delete_many(&s.subtree_items(copy));
+        gone?;
+        self.owner.clear();
+        if let Err(e) = self.folders[home].store.as_mut().unwrap().restore(original) {
+            if let Some(s) = self.folders.iter_mut().filter_map(|r| r.store.as_mut()).find_map(|s| s.trashed(copy).then_some(s)) { let _ = s.restore(copy); }
+            return Err(e);
+        }
+        Ok(())
+    }
+
     /// The top-level folder holding `path`, if one does.
     pub fn folder_of_path(&self, path: &Path) -> Option<&TopFolder> {
         let path = canonical(path);
@@ -426,6 +442,27 @@ mod tests {
         assert!(a.join("in a.xml").fs_is_file() || a.join("in a.md").fs_is_file());
         let back = ws.add(&a).unwrap();
         assert!(ws.list().iter().any(|e| e.id == made && e.top == back), "same id after reopening");
+    }
+
+    #[test]
+    fn a_move_across_comes_back_where_it_was() {
+        let (a, b) = (dir("from"), dir("to"));
+        let mut ws = Home { fixed: true, ..Default::default() };
+        let (ka, kb) = (ws.add(&a).unwrap(), ws.add(&b).unwrap());
+        let s = ws.store(&ka).unwrap();
+        let folder = s.create_folder("Course", None).unwrap();
+        let page = s.create_from_in(&doc("inside"), Some(&folder)).unwrap();
+        ws.list();
+        let copy = ws.move_across(&folder, &kb, None).unwrap();
+        assert!(ws.store(&ka).unwrap().trashed(&folder));
+        ws.move_back(&copy, &folder).unwrap();
+        let list = ws.list();
+        // The original, with its own id and what was in it; the copy in the other folder's 回收站.
+        assert_eq!(list.iter().find(|e| e.id == page).map(|e| (e.top.as_str(), e.meta.parent.as_deref())), Some((ka.as_str(), Some(folder.as_str()))));
+        assert!(!list.iter().any(|e| e.id == copy) && ws.store(&kb).unwrap().trashed(&copy));
+        // Again: the original is not in the 回收站 any more, so nothing changes.
+        assert!(ws.move_back(&copy, &folder).is_err());
+        assert!(ws.list().iter().any(|e| e.id == folder));
     }
 
     #[test]

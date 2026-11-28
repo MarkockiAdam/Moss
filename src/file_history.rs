@@ -3,12 +3,16 @@ use gpui::*;
 use std::collections::{HashMap, VecDeque};
 
 #[derive(Clone)]
-struct Record { token: u64, label: &'static str, changes: Vec<FileDelta>, entries: Vec<(Option<Entry>, Option<Entry>)> }
+pub(crate) struct Record { token: u64, pub label: &'static str, changes: Vec<FileDelta>, entries: Vec<(Option<Entry>, Option<Entry>)>, pub across: Vec<Across> }
+/// One page or folder moved to another top-level folder (W7): its original, now in its old
+/// folder's 回收站, the copy it left in folder `parent` (a folder, or a top-level folder's row).
+#[derive(Clone)]
+pub(crate) struct Across { pub original: String, pub copy: String, pub parent: String }
 #[derive(Default)]
 pub(crate) struct FileHistory {
     undo: Vec<Record>, redo: Vec<Record>, next: u64,
     pub prefer_files: bool, pub busy: bool,
-    requests: VecDeque<bool>,
+    pub requests: VecDeque<bool>,
 }
 impl Workspace {
     pub(crate) fn remember_files(&mut self, journal: crate::store::FileChanges, label: &'static str) -> u64 {
@@ -78,14 +82,34 @@ impl Workspace {
         if changes.is_empty() { return 0; }
         self.file_history.next += 1;
         let token = self.file_history.next;
-        self.file_history.undo.push(Record { token, label, changes, entries });
-        if self.file_history.undo.len() > 100 { self.file_history.undo.remove(0); }
-        self.file_history.redo.clear(); self.file_history.prefer_files = true;
+        self.push_record(Record { token, label, changes, entries, across: vec![] });
         token
     }
 
-    /// Fold `changes` into the newest record when it made one of `ids`: a
-    /// drop places what it imported, and one undo takes both back.
+    fn push_record(&mut self, record: Record) {
+        self.file_history.undo.push(record);
+        if self.file_history.undo.len() > 100 { self.file_history.undo.remove(0); }
+        self.file_history.redo.clear(); self.file_history.prefer_files = true;
+    }
+
+    /// What `move_across` moved, for ⌘Z to take back (`run_across_history`).
+    pub(crate) fn remember_across(&mut self, across: Vec<Across>, label: &'static str) {
+        if across.is_empty() { return; }
+        self.file_history.next += 1;
+        let token = self.file_history.next;
+        self.push_record(Record { token, label, changes: vec![], entries: vec![], across });
+    }
+
+    /// A cross-folder step taken (`run_across_history`): what was `done` changes stacks, with the
+    /// copies it made; what could not be done (`stay`) keeps its place.
+    pub(crate) fn across_done(&mut self, done: Record, stay: Record, redo: bool) {
+        let from = if redo { &mut self.file_history.redo } else { &mut self.file_history.undo };
+        from.pop();
+        if !stay.across.is_empty() { from.push(stay); }
+        if !done.across.is_empty() { if redo { self.file_history.undo.push(done) } else { self.file_history.redo.push(done) } }
+        self.file_history.prefer_files = true;
+    }
+
     pub(crate) fn amend_file_record(&mut self, ids: &[String], changes: Vec<FileDelta>) {
         let Some(record) = self.file_history.undo.last_mut().filter(|r| r.changes.iter().any(|c| ids.contains(&c.id))) else { return };
         let mut merged = std::mem::take(&mut record.changes);
@@ -129,6 +153,7 @@ impl Workspace {
         let record = if redo { self.file_history.redo.last() } else { self.file_history.undo.last() }.cloned();
         let Some(record) = record else { self.file_history.requests.clear(); return; };
         if !self.flush(cx) { self.file_history.requests.clear(); return; }
+        if !record.across.is_empty() { self.run_across_history(record, redo, window, cx); self.run_file_history(window, cx); return; }
         for c in &record.changes {
             let content = c.before.is_none() || c.after.is_none() || c.before.as_ref().zip(c.after.as_ref()).is_some_and(|(a,b)| a.title != b.title);
             if content && !self.document_peers(&c.id, window, cx).is_empty() {

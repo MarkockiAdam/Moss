@@ -396,6 +396,8 @@ impl SharedStore {
         let (to, real) = match top_of_row(parent) { Some(k) => (k.to_string(), None), None => (self.top_of(parent).ok_or_else(no_folder)?, Some(parent)) };
         self.0.borrow_mut().ws.move_across(id, &to, real)
     }
+    /// `move_across` undone: `copy` to its 回收站, `original` back from its own (`Home::move_back`).
+    pub fn move_back(&self, copy: &str, original: &str) -> Result<()> { self.0.borrow_mut().ws.move_back(copy, original) }
     pub fn has(&self, id: &str) -> bool { self.on(id, |s| s.has(id)).unwrap_or(false) }
     /// A drop through `move_in_tree` stays inside a top-level folder; one into another goes through `move_across` (W7).
     pub fn same_top(&self, id: &str, parent: Option<&str>) -> Result<()> {
