@@ -74,13 +74,15 @@ impl SchedulePage {
     }
 
     fn shown(&self, calendar: &str) -> bool { !self.data.hidden_calendars.iter().any(|h| h == calendar) }
+    /// A class's own weekly event: the class stands for it in the grid, so it is not drawn twice.
+    fn mirrored(&self, e: &Event) -> bool { self.data.classes.iter().any(|c| !c.event.is_empty() && c.event == e.id) }
     fn cal(&self, id: &str) -> Option<&Calendar> { self.ext.cals.iter().find(|c| c.id == id) }
     fn rgb_of(&self, calendar: &str) -> u32 { self.cal(calendar).map_or(0x8a8f98, |c| c.rgb) }
 
     /// The timed events on `d`, clipped to the day, as grid blocks.
     pub(super) fn ext_blocks(&self, d: Day) -> Vec<Block> {
         let (from, to) = (unix_of(d, 0), unix_of(d + 1, 0));
-        self.ext.events.iter().filter(|e| !e.all_day && self.shown(&e.calendar) && e.start < to && e.end > from).map(|e| {
+        self.ext.events.iter().filter(|e| !e.all_day && self.shown(&e.calendar) && !self.mirrored(e) && e.start < to && e.end > from).map(|e| {
             let start = if e.start <= from { 0 } else { model::local(e.start as u64).1 };
             let end = if e.end >= to { 24 * 60 } else { model::local(e.end as u64).1.max(start + 15) };
             let rgb = self.rgb_of(&e.calendar);
@@ -140,7 +142,7 @@ impl SchedulePage {
     /// The events of `around` a note could be linked to, each with how far it is from now in minutes.
     pub(super) fn ext_choices(&self) -> Vec<(i64, Link)> {
         let now = crate::time::now() as i64;
-        self.ext.around.iter().filter(|e| self.shown(&e.calendar)).map(|e| {
+        self.ext.around.iter().filter(|e| self.shown(&e.calendar) && !self.mirrored(e)).map(|e| {
             let on = e.start <= now && now < e.end;
             (if on { -1 } else { (e.start - now).abs() / 60 }, Link::Event { id: e.id.clone(), start: e.start })
         }).collect()
@@ -318,7 +320,7 @@ impl SchedulePage {
                 .child(design::Switch::new(f.all_day))
                 .on_click(cx.listener(|p, _, _, cx| { if let Some(f) = p.ext.form.as_mut() { f.all_day = !f.all_day; } cx.notify(); })));
         let place = row("map-pin").child(bare("x-place", &self.x_place, window, cx));
-        let menu = self.ext.cal_menu.then(|| self.calendar_menu(&f.calendar, cx));
+        let menu = self.ext.cal_menu.then(|| self.calendar_menu(&f.calendar, None, |p, id| if let Some(f) = p.ext.form.as_mut() { f.calendar = id }, cx));
         let calendar = row("calendar").child(div().id("x-cal").relative().flex_1().min_w_0().h(px(32.)).px(px(8.)).mx(px(-8.)).rounded(px(7.)).flex().items_center().gap(px(8.)).cursor_pointer()
             .hover(|s| s.bg(color::muted_half())).when(self.ext.cal_menu, |d| d.bg(color::muted()))
             .child(div().size(px(10.)).flex_none().rounded_full().bg(cal.as_ref().map_or_else(color::muted_foreground, |c| ink_of(c.rgb))))
@@ -353,10 +355,34 @@ impl SchedulePage {
             .into_any_element())
     }
 
+    /// The class form's calendar row: only the schedule, or a calendar of this Mac it also goes in as
+    /// a weekly event, picked from the same menu as an event's.
+    pub(super) fn class_calendar_row(&self, picked: &str, cx: &mut Context<Self>) -> Div {
+        let cal = self.cal(picked).cloned();
+        let set = |p: &mut Self, id: String| if let Some(super::Form::Class { calendar, .. }) = p.form.as_mut() { *calendar = id };
+        let menu = self.ext.cal_menu.then(|| self.calendar_menu(picked, Some("Only in Moss"), set, cx));
+        super::sheet_row("globe").child(div().id("f-cal").relative().flex_1().min_w_0().h(px(32.)).px(px(8.)).mx(px(-8.)).rounded(px(7.)).flex().items_center().gap(px(8.)).cursor_pointer()
+            .hover(|s| s.bg(color::muted_half())).when(self.ext.cal_menu, |d| d.bg(color::muted()))
+            .when_some(cal.as_ref(), |d, c| d.child(div().size(px(10.)).flex_none().rounded_full().bg(ink_of(c.rgb))))
+            .child(div().min_w_0().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(if cal.is_some() { color::foreground() } else { color::muted_foreground() })
+                .overflow_hidden().whitespace_nowrap().text_ellipsis().child(cal.as_ref().map_or("Only in Moss".to_string(), |c| c.title.clone())))
+            .when_some(cal.as_ref().map(|c| c.account.clone()), |d, a| d.child(div().min_w_0().text_size(px(12.5)).text_color(color::muted_foreground()).overflow_hidden().whitespace_nowrap().text_ellipsis().child(a)))
+            .when(cal.is_some() && !matches!(self.form, Some(super::Form::Class { once: true, .. })), |d| d.child(div().flex_none().text_size(px(12.5)).text_color(color::muted_foreground()).child("· every week")))
+            .child(div().flex_1())
+            .child(crate::ui::icon("chevron-down", 14., color::muted_foreground()))
+            .on_click(cx.listener(|p, _, _, cx| { p.ext.cal_menu = !p.ext.cal_menu; cx.notify(); }))
+            .children(menu))
+    }
+
     /// The calendars an event can go in, under the account each belongs to; the one picked ticked.
-    fn calendar_menu(&self, picked: &str, cx: &mut Context<Self>) -> AnyElement {
+    /// `none`: a first row for no calendar at all (picks "").
+    fn calendar_menu(&self, picked: &str, none: Option<&'static str>, set: fn(&mut Self, String), cx: &mut Context<Self>) -> AnyElement {
         let mut menu = design::Popover::new("x-cal-menu").menu().w(px(280.))
             .on_mouse_down_out(cx.listener(|p, _, _, cx| { p.ext.cal_menu = false; cx.notify(); }));
+        if let Some(label) = none {
+            menu = menu.child(design::MenuItem::new("x-cal-none").label(label).checked(picked.is_empty())
+                .on_click(cx.listener(move |p, _, _, cx| { set(p, String::new()); p.ext.cal_menu = false; cx.notify(); })));
+        }
         let cals = self.writable_calendars();
         let mut accounts: Vec<String> = vec![];
         for c in &cals { if !accounts.contains(&c.account) { accounts.push(c.account.clone()); } }
@@ -365,7 +391,7 @@ impl SchedulePage {
             for (k, c) in cals.iter().enumerate().filter(|(_, c)| c.account == a) {
                 let id = c.id.clone();
                 menu = menu.child(design::MenuItem::new(("x-cal-pick", k)).leading(div().size(px(10.)).rounded_full().bg(ink_of(c.rgb))).label(c.title.clone()).checked(c.id == picked)
-                    .on_click(cx.listener(move |p, _, _, cx| { if let Some(f) = p.ext.form.as_mut() { f.calendar = id.clone(); } p.ext.cal_menu = false; cx.notify(); })));
+                    .on_click(cx.listener(move |p, _, _, cx| { set(p, id.clone()); p.ext.cal_menu = false; cx.notify(); })));
             }
         }
         div().absolute().left_0().top_full().child(deferred(anchored().snap_to_window_with_margin(px(8.)).child(div().pt(px(6.)).child(menu))).with_priority(3)).into_any_element()

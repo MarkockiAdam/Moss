@@ -35,6 +35,20 @@ pub struct Class {
     pub day: u8,
     pub start: Minute,
     pub end: Minute,
+    /// The calendar of this Mac (EventKit id) it is also kept in, as a weekly event, and that event's
+    /// id; both empty: only in the schedule.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub calendar: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub event: String,
+    /// Only on this day, not every week (`day` is then its weekday).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub once: Option<Day>,
+}
+
+impl Class {
+    /// Whether it meets on `day`.
+    pub fn on(&self, day: Day) -> bool { match self.once { Some(d) => d == day, None => self.day == weekday_of(day) } }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,9 +262,9 @@ pub struct NowNext<'a> {
 }
 
 impl Schedule {
-    /// Classes on a weekday, by start time.
-    pub fn classes_on(&self, weekday: u8) -> Vec<&Class> {
-        let mut v: Vec<&Class> = self.classes.iter().filter(|c| c.day == weekday).collect();
+    /// Classes on a day, by start time.
+    pub fn classes_on(&self, day: Day) -> Vec<&Class> {
+        let mut v: Vec<&Class> = self.classes.iter().filter(|c| c.on(day)).collect();
         v.sort_by_key(|c| (c.start, c.end));
         v
     }
@@ -264,11 +278,10 @@ impl Schedule {
 
     /// The class on now, and the next one to start within a week.
     pub fn now_next(&self, day: Day, minute: Minute) -> NowNext<'_> {
-        let wd = weekday_of(day);
-        let now = self.classes_on(wd).into_iter().find(|c| c.start <= minute && minute < c.end);
+        let now = self.classes_on(day).into_iter().find(|c| c.start <= minute && minute < c.end);
         let next = (0..8).find_map(|k| {
             let d = day + k;
-            self.classes_on(weekday_of(d)).into_iter().find(|c| k > 0 || c.start > minute).map(|c| (d, c))
+            self.classes_on(d).into_iter().find(|c| k > 0 || c.start > minute).map(|c| (d, c))
         });
         NowNext { now, next }
     }
@@ -308,7 +321,7 @@ impl Schedule {
     pub fn link_choices(&self, today: Day, minute: Minute, span: i64) -> Vec<Link> {
         let mut lectures: Vec<(i64, Link)> = vec![];
         for d in today - span..=today + span {
-            for c in self.classes_on(weekday_of(d)) {
+            for c in self.classes_on(d) {
                 // The lecture on now comes first of all.
                 let on = d == today && c.start <= minute && minute < c.end;
                 let distance = if on { -1 } else { ((d - today) * 1440 + c.start as i64 - minute as i64).abs() };
@@ -392,6 +405,19 @@ mod tests {
         assert_eq!(parse_day("soon", today), None);
         assert_eq!(day_label(today), "Thu 26 Nov");
         assert_eq!(ymd(today), (2026, 11, 26));
+    }
+
+    #[test]
+    fn a_one_off_class_meets_on_its_date_only() {
+        let today = crate::time::days_from_civil(2026, 11, 26); // Thursday = 3
+        let s = Schedule { classes: vec![Class { once: Some(today + 1), ..class("Review", 4, "9", "10") }], ..Default::default() };
+        assert_eq!(s.classes_on(today + 1).len(), 1);
+        assert!(s.classes_on(today + 8).is_empty());
+        assert_eq!(s.now_next(today, 0).next.map(|(d, _)| d), Some(today + 1));
+        assert_eq!(s.now_next(today + 2, 0).next, None);
+        let back: Class = serde_json::from_str(&serde_json::to_string(&s.classes[0]).unwrap()).unwrap();
+        assert_eq!(back.once, Some(today + 1));
+        assert!(!serde_json::to_string(&class("X", 0, "9", "10")).unwrap().contains("once"));
     }
 
     #[test]

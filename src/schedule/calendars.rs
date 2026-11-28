@@ -37,9 +37,12 @@ mod imp {
     unsafe extern "C" {}
 
     type Id = *mut Object;
-    /// EKEntityTypeEvent; EKSpanThisEvent.
+    /// EKEntityTypeEvent; EKSpanThisEvent, EKSpanFutureEvents (from a series' first: all of it);
+    /// EKRecurrenceFrequencyWeekly.
     const EVENTS: usize = 0;
     const THIS_EVENT: isize = 0;
+    const FUTURE_EVENTS: isize = 1;
+    const WEEKLY: isize = 1;
 
     thread_local! {
         /// The one event store, made on first use on the main thread and kept for the app's life.
@@ -187,6 +190,57 @@ mod imp {
         })
     }
 
+    /// The first occurrence of the series `id` (EventKit hands back the first for a recurring id).
+    unsafe fn series(id: &str) -> Option<Id> {
+        if id.is_empty() { return None }
+        let e: Id = unsafe { msg_send![store(), eventWithIdentifier: ns(id)] };
+        (!e.is_null()).then_some(e)
+    }
+
+    /// When the series `id` first starts (unix seconds), while it is still in its calendar.
+    pub fn series_start(id: &str) -> Option<i64> {
+        if access() != Access::Full { return None }
+        autoreleasepool(|| unsafe { series(id).map(|e| secs(msg_send![e, startDate])) })
+    }
+
+    /// Writes `d` as an event that repeats every week from `d.start` (`weekly`), or happens once: over
+    /// the series `old` (all of it) while that is still there, else as a new one. Its id comes back.
+    pub fn save_series(old: Option<&str>, d: &Draft, weekly: bool) -> Result<String, String> {
+        autoreleasepool(|| unsafe {
+            let st = store();
+            let e: Id = match old.and_then(|id| series(id)) { Some(e) => e, None => msg_send![class!(EKEvent), eventWithEventStore: st] };
+            let cal: Id = msg_send![st, calendarWithIdentifier: ns(&d.calendar)];
+            if cal.is_null() { return Err("That calendar is no longer on this Mac.".into()) }
+            let _: () = msg_send![e, setCalendar: cal];
+            let _: () = msg_send![e, setTitle: ns(&d.title)];
+            let _: () = msg_send![e, setLocation: if d.location.is_empty() { std::ptr::null_mut() } else { ns(&d.location) }];
+            let _: () = msg_send![e, setAllDay: NO];
+            let _: () = msg_send![e, setStartDate: date(d.start)];
+            let _: () = msg_send![e, setEndDate: date(d.end)];
+            let repeats: BOOL = msg_send![e, hasRecurrenceRules];
+            if !weekly && repeats == YES { let _: () = msg_send![e, setRecurrenceRules: std::ptr::null_mut::<Object>()]; }
+            if weekly && repeats == NO {
+                let r: Id = msg_send![class!(EKRecurrenceRule), alloc];
+                let r: Id = msg_send![r, initRecurrenceWithFrequency: WEEKLY interval: 1isize end: std::ptr::null_mut::<Object>()];
+                let _: () = msg_send![e, addRecurrenceRule: r];
+                let _: () = msg_send![r, release];
+            }
+            let mut err: Id = std::ptr::null_mut();
+            let ok: BOOL = msg_send![st, saveEvent: e span: FUTURE_EVENTS commit: YES error: &mut err];
+            if ok == YES { Ok(rs(msg_send![e, eventIdentifier])) } else { Err(error_text(err)) }
+        })
+    }
+
+    /// Deletes the whole series `id`; one already gone is no error.
+    pub fn delete_series(id: &str) -> Result<(), String> {
+        autoreleasepool(|| unsafe {
+            let Some(e) = series(id) else { return Ok(()) };
+            let mut err: Id = std::ptr::null_mut();
+            let ok: BOOL = msg_send![store(), removeEvent: e span: FUTURE_EVENTS commit: YES error: &mut err];
+            if ok == YES { Ok(()) } else { Err(error_text(err)) }
+        })
+    }
+
     /// Deletes the occurrence `id` at `start` (only that one of a series).
     pub fn delete(id: &str, start: i64) -> Result<(), String> {
         autoreleasepool(|| unsafe {
@@ -210,4 +264,7 @@ mod imp {
     pub fn event(_: &str, _: i64) -> Option<Event> { None }
     pub fn save(_: Option<(&str, i64)>, _: &Draft) -> Result<(), String> { Err("Calendar sync needs macOS.".into()) }
     pub fn delete(_: &str, _: i64) -> Result<(), String> { Err("Calendar sync needs macOS.".into()) }
+    pub fn series_start(_: &str) -> Option<i64> { None }
+    pub fn save_series(_: Option<&str>, _: &Draft, _: bool) -> Result<String, String> { Err("Calendar sync needs macOS.".into()) }
+    pub fn delete_series(_: &str) -> Result<(), String> { Ok(()) }
 }

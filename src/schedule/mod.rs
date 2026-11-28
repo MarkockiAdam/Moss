@@ -14,6 +14,7 @@ use crate::design::{self, Button, ButtonSize, Checkbox, MenuItem, Popover, Segme
 use crate::input::{TextField, TextFieldEvent};
 use crate::ui::TipExt;
 use gpui::{prelude::FluentBuilder, *};
+use calendars::Draft;
 use model::{Class, Day, Item, Kind, Link, Minute};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -47,7 +48,9 @@ const LEAD_HOURS: f32 = 1.5;
 
 #[derive(Clone, PartialEq)]
 enum Form {
-    Class { id: Option<String>, day: u8, color: String },
+    /// `calendar`: the calendar of this Mac it also goes in, as a weekly event ("" none).
+    /// `once`: no weekday picked, so on one date (the date field), not every week.
+    Class { id: Option<String>, day: u8, color: String, calendar: String, once: bool },
     Item { id: Option<String>, kind: Kind, done: bool },
 }
 
@@ -213,8 +216,16 @@ impl SchedulePage {
         self.hint(&self.name, "Course name", cx); self.hint(&self.place, "Add room", cx); self.hint(&self.kind, "Lecture, lab, seminar…", cx);
         self.set(&self.name, &c.course, cx); self.set(&self.kind, &c.kind, cx); self.set(&self.place, &c.place, cx);
         self.set(&self.start, &model::hm(c.start), cx); self.set(&self.end, &model::hm(c.end), cx);
-        self.form = Some(Form::Class { id, day: c.day, color: c.color });
+        // A one-off's date; else that weekday in the week shown, ready for turning weekly off.
+        let date = c.once.unwrap_or_else(|| self.anchor - model::weekday_of(self.anchor) as i64 + c.day as i64);
+        self.hint(&self.date, "Date", cx);
+        self.set(&self.date, &model::day_input(date, now().0), cx);
+        // A new class happens once until a weekday is picked.
+        let once = c.once.is_some() || id.is_none();
+        self.form = Some(Form::Class { id, day: c.day, color: c.color, calendar: c.calendar, once });
         self.error = None;
+        self.ext.error = None;
+        self.ext.cal_menu = false;
         self.add_menu = false;
         window.focus(&self.name.read(cx).focus_handle(cx), cx);
         cx.notify();
@@ -236,7 +247,7 @@ impl SchedulePage {
         cx.notify();
     }
 
-    fn close_form(&mut self, cx: &mut Context<Self>) { self.form = None; self.error = None; self.form_note = None; cx.notify(); }
+    fn close_form(&mut self, cx: &mut Context<Self>) { self.form = None; self.error = None; self.ext.error = None; self.ext.cal_menu = false; self.form_note = None; cx.notify(); }
 
     /// From the note's sheet straight to a form: one sheet for the other, as between two of the page's
     /// own, so neither plays its motion (the blur stays put).
@@ -263,11 +274,18 @@ impl SchedulePage {
         let time_of = |s: String| -> Result<Option<Minute>, ()> { if s.is_empty() { Ok(None) } else { model::parse_time(&s).map(Some).ok_or(()) } };
         const BAD_TIME: &str = "Times look like 9:00, 14:30 or 2pm.";
         match form {
-            Form::Class { id, day, color } => {
+            Form::Class { id, day, color, calendar, once } => {
                 if name.is_empty() { self.error = Some("Give the class a course name."); return cx.notify() }
                 let (Some(start), Some(end)) = (model::parse_time(&self.text(&self.start, cx)), model::parse_time(&self.text(&self.end, cx))) else { self.error = Some(BAD_TIME); return cx.notify() };
                 if end <= start { self.error = Some("The class has to end after it starts."); return cx.notify() }
-                let c = Class { id: id.clone().unwrap_or_else(model::new_id), course: name, kind: self.text(&self.kind, cx), place: self.text(&self.place, cx), color, day, start, end };
+                let once = if !once { None } else {
+                    let Some(d) = model::parse_day(&self.text(&self.date, cx), now().0) else { self.error = Some("Dates look like fri, tomorrow, 3.12 or 2026-12-03."); return cx.notify() };
+                    Some(d)
+                };
+                let day = once.map_or(day, model::weekday_of);
+                let old = id.as_ref().and_then(|id| self.data.classes.iter().find(|x| &x.id == id)).map(|x| x.event.clone()).unwrap_or_default();
+                let mut c = Class { id: id.clone().unwrap_or_else(model::new_id), course: name, kind: self.text(&self.kind, cx), place: self.text(&self.place, cx), color, day, start, end, calendar, event: String::new(), once };
+                match self.mirror(&c, &old) { Ok(ev) => c.event = ev, Err(e) => { self.ext.error = Some(e); return cx.notify() } }
                 match id.and_then(|id| self.data.classes.iter_mut().find(|x| x.id == id)) { Some(x) => *x = c, None => self.data.classes.push(c) }
             }
             Form::Item { id, kind, done } => {
@@ -288,9 +306,30 @@ impl SchedulePage {
         self.commit(cx);
     }
 
+    /// Keeps the class `c` in its calendar of this Mac as an event repeating every week (over the
+    /// series `old` while there is one), or takes `old` out when it has none; the series' id comes back
+    /// ("" none). A series keeps its first week, so past lectures stay where they were.
+    fn mirror(&mut self, c: &Class, old: &str) -> Result<String, String> {
+        if c.calendar.is_empty() {
+            if !old.is_empty() { calendars::delete_series(old)?; self.ext_refresh(true); }
+            return Ok(String::new())
+        }
+        let week = |d: Day| d - model::weekday_of(d) as i64;
+        let first = c.once.unwrap_or_else(|| calendars::series_start(old).map_or_else(|| week(now().0), |s| week(model::local(s as u64).0)) + c.day as i64);
+        let draft = Draft { calendar: c.calendar.clone(), title: join(&[&c.course, &c.kind]), location: c.place.clone(),
+            start: external::unix_of(first, c.start), end: external::unix_of(first, c.end), all_day: false };
+        let ev = calendars::save_series((!old.is_empty()).then_some(old), &draft, c.once.is_none())?;
+        self.ext_refresh(true);
+        Ok(ev)
+    }
+
     fn delete_form(&mut self, cx: &mut Context<Self>) {
         match self.form.take() {
-            Some(Form::Class { id: Some(id), .. }) => self.data.classes.retain(|c| c.id != id),
+            Some(Form::Class { id: Some(id), .. }) => {
+                if let Some(c) = self.data.classes.iter().find(|c| c.id == id) && !c.event.is_empty() && let Err(e) = calendars::delete_series(&c.event) { log::warn!("schedule: the class's calendar event stays: {e}"); }
+                self.data.classes.retain(|c| c.id != id);
+                self.ext_refresh(true);
+            }
             Some(Form::Item { id: Some(id), .. }) => self.data.items.retain(|i| i.id != id),
             _ => {}
         }
@@ -374,7 +413,7 @@ impl SchedulePage {
 
     /// What one day of the grid draws: its classes, and the exams and events that have a time.
     fn blocks_on(&self, d: Day) -> Vec<Block> {
-        let mut v: Vec<Block> = self.data.classes_on(model::weekday_of(d)).into_iter().map(|c| Block {
+        let mut v: Vec<Block> = self.data.classes_on(d).into_iter().map(|c| Block {
             link: Link::Class { id: c.id.clone(), day: d }, start: c.start, end: c.end, title: c.course.clone(), sub: join(&[&c.kind, &c.place]), accent: ink(&c.color), fill: wash(&c.color), done: false,
         }).collect();
         v.extend(self.data.items_on(d).into_iter().filter(|i| i.time.is_some() && i.kind != Kind::Assignment).map(|i| {
@@ -602,7 +641,7 @@ impl SchedulePage {
                 .child(muted(format!("Then {} · {}", c.course, if d == today { model::clock(c.start) } else { format!("{} {}", model::day_label(d), model::clock(c.start)) }))));
         }
         // Today, in order.
-        let classes = self.data.classes_on(model::weekday_of(today));
+        let classes = self.data.classes_on(today);
         if !classes.is_empty() {
             p = p.child(heading("Today")).children(classes.into_iter().map(|c| {
                 let over = c.end <= minute;
@@ -645,18 +684,19 @@ impl SchedulePage {
         let form = self.form.clone()?;
         let editing = matches!(&form, Form::Class { id: Some(_), .. } | Form::Item { id: Some(_), .. });
         let (accent, rows, add_label) = match &form {
-            Form::Class { day, color: picked, .. } => {
+            Form::Class { day, color: picked, calendar, once, .. } => {
+                // Every week on the weekday picked; none picked: once, on the date beside the times.
                 let days = sheet_row("calendar").child(div().text_size(px(12.5)).text_color(color::muted_foreground()).child("Every"))
                     .child(div().flex().gap(px(4.)).children((0..7u8).map(|k| {
-                        let on = k == *day;
+                        let on = !*once && k == *day;
                         div().id(("f-day", k as usize)).size(px(30.)).rounded_full().flex().items_center().justify_center().cursor_pointer()
                             .text_size(px(12.)).font_weight(if on { FontWeight::BOLD } else { FontWeight::MEDIUM })
                             .when(on, |d| d.bg(ink(picked)).text_color(gpui::white()))
                             .when(!on, |d| d.text_color(color::muted_foreground()).hover(|s| s.bg(color::muted())))
                             .child(model::WEEKDAYS[k as usize][..1].to_string())
-                            .on_click(cx.listener(move |p, _, _, cx| { if let Some(Form::Class { day, .. }) = p.form.as_mut() { *day = k; } cx.notify(); }))
+                            .on_click(cx.listener(move |p, _, _, cx| { if let Some(Form::Class { day, once, .. }) = p.form.as_mut() { if !*once && *day == k { *once = true } else { (*day, *once) = (k, false) } } cx.notify(); }))
                     })));
-                let when = sheet_row("clock").child(chip("f-start", &self.start, 74., window, cx))
+                let when = sheet_row("clock").when(*once, |d| d.child(chip("f-date", &self.date, 132., window, cx))).child(chip("f-start", &self.start, 74., window, cx))
                     .child(div().text_size(px(13.)).text_color(color::muted_foreground()).child("→"))
                     .child(chip("f-end", &self.end, 74., window, cx));
                 let colours = sheet_row("palette").child(div().flex().gap(px(6.)).children(crate::theme::FOLDER_COLORS.iter().enumerate().map(|(k, name)| {
@@ -672,7 +712,8 @@ impl SchedulePage {
                 let rows = div().flex().flex_col().gap(px(2.)).child(folders).child(days).child(when)
                     .child(sheet_row("map-pin").child(bare("f-place", &self.place, window, cx)))
                     .child(sheet_row("list").child(bare("f-kind", &self.kind, window, cx)))
-                    .child(colours);
+                    .child(colours)
+                    .when(!self.writable_calendars().is_empty(), |d| d.child(self.class_calendar_row(calendar, cx)));
                 (ink(picked), rows, if editing { "Done" } else { "Add class" })
             }
             Form::Item { kind, done, .. } => {
@@ -708,9 +749,12 @@ impl SchedulePage {
             .child(Button::ghost("f-cancel").sized(ButtonSize::Sm).label("Cancel").on_click(cx.listener(|p, _, _, cx| p.close_form(cx))))
             .child(Button::primary("f-save").sized(ButtonSize::Sm).label(add_label).on_click(cx.listener(|p, _, _, cx| p.save_form(cx))));
         Some(design::scrim().id("sch-scrim").occlude()
-            .on_key_down(cx.listener(|p, ev: &KeyDownEvent, _, cx| if ev.keystroke.key == "escape" { p.close_form(cx); cx.stop_propagation(); }))
+            .on_key_down(cx.listener(|p, ev: &KeyDownEvent, _, cx| if ev.keystroke.key == "escape" {
+                if p.ext.cal_menu { p.ext.cal_menu = false; cx.notify() } else { p.close_form(cx) }
+                cx.stop_propagation();
+            }))
             .child(sheet("sch-form").child(title).child(div().h(px(4.))).child(rows)
-                .when_some(self.error, |d, e| d.child(div().pl(px(30.)).text_size(px(12.5)).text_color(now_red()).child(e)))
+                .when_some(self.error.map(str::to_string).or_else(|| self.ext.error.clone()), |d, e| d.child(div().pl(px(30.)).text_size(px(12.5)).text_color(now_red()).child(e)))
                 .child(div().h(px(6.))).child(div().h(px(1.)).bg(color::border()).mx(px(-24.))).child(div().h(px(8.)))
                 .child(footer))
             .into_any_element())
@@ -796,7 +840,7 @@ impl SchedulePage {
                 let c = self.data.classes.iter().find(|c| &c.id == id)?;
                 let on = *day == today && c.start <= minute && minute < c.end;
                 Facts { title: c.course.clone(), accent: ink(&c.color), when: format!("{} · {} – {}", model::day_label(*day), model::clock(c.start), model::clock(c.end)), on,
-                    rel: model::until((today, minute), (*day, c.start)), place: c.place.clone(), belongs: join(&[&c.kind, &"every week".to_string()]),
+                    rel: model::until((today, minute), (*day, c.start)), place: c.place.clone(), belongs: join(&[&c.kind, &if c.once.is_some() { String::new() } else { "every week".to_string() }, &self.ext.cals.iter().find(|x| x.id == c.calendar).map(|x| x.title.clone()).unwrap_or_default()]),
                     course: c.course.clone(), note_title: format!("{} – {}", c.course, model::day_label(*day)), editable: true }
             }
             Link::Item { id } => {
