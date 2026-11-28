@@ -31,10 +31,6 @@ struct FolderList {
     folders: Vec<TopFolderEntry>,
 }
 
-/// What `Home::move_across` did: the copy's id, each moved id → its copy's, and how many pages'
-/// mentions now point to the copies.
-pub struct Moved { pub copy: String, pub ids: HashMap<String, String>, pub relinked: usize }
-
 /// An open top-level folder: its library, or why it could not be opened (an unplugged
 /// disk, a folder renamed in the Finder, a newer format).
 pub struct TopFolder {
@@ -345,59 +341,6 @@ impl Home {
 
     pub fn store(&mut self, key: &str) -> Option<&mut Store> { self.folders.iter_mut().find(|r| r.key == key)?.store.as_mut() }
 
-    /// 移到另一个顶层文件夹 (W7): `id` (a folder: with all it holds) written into folder `parent` of
-    /// top-level folder `to` (`None`: its top), then sent to its own top-level folder's 回收站.
-    /// Mentions of what moved, anywhere, point to the copies (`retarget_mentions`). When the
-    /// original cannot go, the copy goes instead and the mentions point back, so nothing is there twice.
-    pub fn move_across(&mut self, id: &str, to: &str, parent: Option<&str>) -> anyhow::Result<Moved> {
-        let from = self.owner(id).ok_or_else(|| anyhow::anyhow!("文档或文件夹不存在"))?;
-        anyhow::ensure!(from != to, "已在这个文件夹里");
-        let i = self.folders.iter().position(|r| r.key == from && r.store.is_some()).ok_or_else(|| anyhow::anyhow!("文件夹没有打开"))?;
-        let j = self.folders.iter().position(|r| r.key == to && r.store.is_some()).ok_or_else(|| anyhow::anyhow!("文件夹没有打开"))?;
-        let (a, b) = if i < j { let (l, r) = self.folders.split_at_mut(j); (&mut l[i], &mut r[0]) } else { let (l, r) = self.folders.split_at_mut(i); (&mut r[0], &mut l[j]) };
-        let (src, dst) = (a.store.as_mut().unwrap(), b.store.as_mut().unwrap());
-        let ids = src.copy_across(dst, id, parent)?;
-        let copy = ids[id].clone();
-        // Before the original goes: a mention of it in its own folder is read by where it is.
-        let relinked = self.retarget(&ids);
-        let src = self.folders[i].store.as_mut().unwrap();
-        let (_, gone) = src.delete_many(&src.subtree_items(id));
-        if let Err(e) = gone {
-            self.retarget(&ids.iter().map(|(a, b)| (b.clone(), a.clone())).collect());
-            let dst = self.folders[j].store.as_mut().unwrap();
-            let _ = dst.delete_many(&dst.subtree_items(&copy));
-            return Err(e);
-        }
-        self.owner.clear();
-        Ok(Moved { copy, ids, relinked })
-    }
-
-    /// `move_across` undone (⌘Z): the copy `copy` goes to its 回收站 and `original` comes back
-    /// from its own, where it was, and mentions point to it again (`ids`: each original's id → its
-    /// copy's). When the original cannot come back, neither does the copy go.
-    pub fn move_back(&mut self, copy: &str, original: &str, ids: &HashMap<String, String>) -> anyhow::Result<usize> {
-        let changed = || anyhow::anyhow!("文件状态已改变，未执行撤销或重做");
-        let home = self.folders.iter_mut().position(|r| r.store.as_mut().is_some_and(|s| s.trashed(original))).ok_or_else(changed)?;
-        anyhow::ensure!(self.owner(copy).is_some(), "文件状态已改变，未执行撤销或重做");
-        let back: HashMap<String, String> = ids.iter().map(|(a, b)| (b.clone(), a.clone())).collect();
-        let relinked = self.retarget(&back);
-        let s = self.store_of(copy).ok_or_else(changed)?;
-        let (_, gone) = s.delete_many(&s.subtree_items(copy));
-        if let Err(e) = gone { self.retarget(ids); return Err(e); }
-        self.owner.clear();
-        if let Err(e) = self.folders[home].store.as_mut().unwrap().restore(original) {
-            if let Some(s) = self.folders.iter_mut().filter_map(|r| r.store.as_mut()).find_map(|s| s.trashed(copy).then_some(s)) { let _ = s.restore(copy); }
-            self.retarget(ids);
-            return Err(e);
-        }
-        Ok(relinked)
-    }
-
-    /// `Store::retarget_mentions` in every top-level folder; how many pages were written.
-    fn retarget(&mut self, ids: &HashMap<String, String>) -> usize {
-        self.folders.iter_mut().filter_map(|r| r.store.as_mut()).map(|s| s.retarget_mentions(ids)).sum()
-    }
-
     /// The top-level folder holding `path`, if one does.
     pub fn folder_of_path(&self, path: &Path) -> Option<&TopFolder> {
         let path = canonical(path);
@@ -466,71 +409,6 @@ mod tests {
         assert!(a.join("in a.xml").fs_is_file() || a.join("in a.md").fs_is_file());
         let back = ws.add(&a).unwrap();
         assert!(ws.list().iter().any(|e| e.id == made && e.top == back), "same id after reopening");
-    }
-
-    #[test]
-    fn a_move_across_comes_back_where_it_was() {
-        let (a, b) = (dir("from"), dir("to"));
-        let mut ws = Home { fixed: true, ..Default::default() };
-        let (ka, kb) = (ws.add(&a).unwrap(), ws.add(&b).unwrap());
-        let s = ws.store(&ka).unwrap();
-        let folder = s.create_folder("Course", None).unwrap();
-        let page = s.create_from_in(&doc("inside"), Some(&folder)).unwrap();
-        ws.list();
-        let moved = ws.move_across(&folder, &kb, None).unwrap();
-        let copy = moved.copy.clone();
-        assert!(ws.store(&ka).unwrap().trashed(&folder));
-        ws.move_back(&copy, &folder, &moved.ids).unwrap();
-        let list = ws.list();
-        // The original, with its own id and what was in it; the copy in the other folder's 回收站.
-        assert_eq!(list.iter().find(|e| e.id == page).map(|e| (e.top.as_str(), e.meta.parent.as_deref())), Some((ka.as_str(), Some(folder.as_str()))));
-        assert!(!list.iter().any(|e| e.id == copy) && ws.store(&kb).unwrap().trashed(&copy));
-        // Again: the original is not in the 回收站 any more, so nothing changes.
-        assert!(ws.move_back(&copy, &folder, &moved.ids).is_err());
-        assert!(ws.list().iter().any(|e| e.id == folder));
-    }
-
-    /// A page whose one paragraph mentions `target`.
-    fn mentioning(t: &str, target: &str) -> Document {
-        use crate::model::{Block, InlineDocLink, InlineKind, Marks};
-        let mut text = RichText::default();
-        text.push("see ", Marks::default());
-        text.push("\u{fffc}", Marks { inline: Some(crate::docxml::to_inline(InlineKind::DocLink(InlineDocLink { id: target.into(), title: "Q".into() }))), ..Default::default() });
-        let mut b = Block::text("");
-        b.text = text;
-        Document { title: RichText::plain(t), blocks: vec![b], ..Default::default() }
-    }
-
-    #[test]
-    fn mentions_follow_a_page_to_another_folder_and_back() {
-        let (a, b) = (dir("ma"), dir("mb"));
-        let mut ws = Home { fixed: true, ..Default::default() };
-        let (ka, kb) = (ws.add(&a).unwrap(), ws.add(&b).unwrap());
-        let s = ws.store(&ka).unwrap();
-        let folder = s.create_folder("Course", None).unwrap();
-        let q = s.create_from_in(&doc("Q"), Some(&folder)).unwrap();
-        let p = s.create_from_in(&mentioning("P", &q), Some(&folder)).unwrap();
-        let r = s.create_from_in(&mentioning("R", &q), None).unwrap();
-        let other = ws.store(&kb).unwrap().create_from(&mentioning("S", &q)).unwrap();
-        ws.list();
-        let targets = |ws: &mut Home, id: &str| { let s = ws.store_of(id).unwrap(); s.load(id).unwrap().doc_links().into_iter().map(|l| l.target).collect::<Vec<_>>() };
-
-        let moved = ws.move_across(&folder, &kb, None).unwrap();
-        assert_eq!(moved.relinked, 3, "P's copy, R left behind, S in the other folder");
-        let q2 = moved.ids[&q].clone();
-        ws.list();
-        assert_eq!(targets(&mut ws, &moved.ids[&p]), std::slice::from_ref(&q2));
-        assert_eq!(targets(&mut ws, &r), std::slice::from_ref(&q2));
-        assert_eq!(targets(&mut ws, &other), std::slice::from_ref(&q2));
-        // Read again from the disk: R keeps it by id, as it is in another folder now.
-        ws.list();
-        assert_eq!(targets(&mut ws, &r), std::slice::from_ref(&q2));
-
-        assert_eq!(ws.move_back(&moved.copy, &folder, &moved.ids).unwrap(), 2);
-        ws.list();
-        assert_eq!(targets(&mut ws, &r), std::slice::from_ref(&q));
-        assert_eq!(targets(&mut ws, &other), std::slice::from_ref(&q));
-        assert_eq!(targets(&mut ws, &p), [q]);
     }
 
     #[test]

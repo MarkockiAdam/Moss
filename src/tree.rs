@@ -263,9 +263,6 @@ impl Workspace {
         use crate::tree_writes::{PendingMove, TreeWrite};
         let ids: Vec<String> = ids.iter().map(|id| self.row_of(id)).collect();
         let ids: Vec<String> = ids.into_iter().filter(|id| !target.as_ref().is_some_and(|t| Tree::new(&self.entries).subtree(id).contains(t))).collect();
-        // Those from another top-level folder go there through `move_across`.
-        let (across, ids): (Vec<String>, Vec<String>) = ids.into_iter().partition(|id| self.crosses_tops(id, target.as_deref()));
-        if !across.is_empty() && let Some(t) = &target { self.move_across(across, t.clone(), cx); }
         if ids.is_empty() { return; }
         let file_before = self.entries.to_vec();
         let mut moves: Vec<PendingMove> = ids.iter().map(|id| PendingMove { id: id.clone(), parent: target.clone(), before: None, history: 0, joined: ids.len() > 1 }).collect();

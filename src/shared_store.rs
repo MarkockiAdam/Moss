@@ -1,15 +1,15 @@
 //! The top-level folders the windows share: every top-level folder's library behind one
 //! handle. A call about a document goes to the top-level folder it is in; a new one goes
 //! into its folder's top-level folder, else the top-level folder of the document in front (`active`),
-//! else the first top-level folder. Links stay inside one (docs/design/workspaces.md, W6); a move
-//! into another goes through `move_across` (W7), the rest stay inside one.
+//! else the first top-level folder. Nothing here crosses top-level folders: moves and links stay
+//! inside one (docs/design/workspaces.md, W6 / W7).
 
 use crate::store::*;
 use crate::model::Document;
 use anyhow::Result;
 use fdl_core::vfs::PathExt as _;
 use fdl_core::home::{AddError, RenameError, TopFolder, Home};
-use std::{cell::RefCell, collections::HashMap, path::{Path, PathBuf}, rc::Rc, sync::{atomic::{AtomicBool, Ordering}, Arc}};
+use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, sync::{atomic::{AtomicBool, Ordering}, Arc}};
 
 struct Shared {
     ws: Home,
@@ -390,17 +390,7 @@ impl SharedStore {
         let (parent, before) = (self.real_parent(parent), self.real_parent(before));
         self.on_res(id, |s| s.move_in_tree(id, parent, before))
     }
-    /// 移到另一个顶层文件夹 (W7): `id` into `parent`, a folder or a top-level folder's row of another
-    /// top-level folder; the copy, and the pages whose mentions follow it (`Home::move_across`).
-    pub fn move_across(&self, id: &str, parent: &str) -> Result<fdl_core::home::Moved> {
-        let (to, real) = match top_of_row(parent) { Some(k) => (k.to_string(), None), None => (self.top_of(parent).ok_or_else(no_folder)?, Some(parent)) };
-        self.0.borrow_mut().ws.move_across(id, &to, real)
-    }
-    /// `move_across` undone: `copy` to its 回收站, `original` back from its own, mentions with it
-    /// (`Home::move_back`); how many pages' mentions changed.
-    pub fn move_back(&self, copy: &str, original: &str, ids: &HashMap<String, String>) -> Result<usize> { self.0.borrow_mut().ws.move_back(copy, original, ids) }
-    pub fn has(&self, id: &str) -> bool { self.on(id, |s| s.has(id)).unwrap_or(false) }
-    /// A drop through `move_in_tree` stays inside a top-level folder; one into another goes through `move_across` (W7).
+    /// Moves stay inside a top-level folder for now (W7).
     pub fn same_top(&self, id: &str, parent: Option<&str>) -> Result<()> {
         // With top-level folders as rows, the very top is no top-level folder's: nothing goes there.
         let stray = parent.is_none() && self.top_rows();
