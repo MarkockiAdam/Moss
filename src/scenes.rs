@@ -29,7 +29,7 @@ const fn s(id: &'static str, zh: &'static str, en: &'static str, asset: &'static
 }
 
 /// In the order the pickers show them; the meadow first, as the default.
-pub static SCENES: [Scene; 17] = [
+pub static SCENES: [Scene; 20] = [
     Scene { id: "meadow", zh: "草地", en: "Meadow", asset: film::FILM, light: None, dark: None },
     s("sakura", "樱花山丘", "Sakura Hill", "scenes/sakura.png", (0xfdf1ea, 0.42), (0x2e2129, 0.64)),
     s("night", "星夜", "Starry Night", "scenes/night.png", (0xe4e6f4, 0.72), (0x080c24, 0.6)),
@@ -48,6 +48,9 @@ pub static SCENES: [Scene; 17] = [
     s("tokyo", "东京", "Tokyo", "scenes/tokyo.png", (0xf0eef6, 0.66), (0x0c1028, 0.62)),
     s("newyork", "纽约", "New York", "scenes/newyork.png", (0xe9ecf6, 0.74), (0x060a1c, 0.62)),
     s("sanfrancisco", "旧金山", "San Francisco", "scenes/sanfrancisco.png", (0xfbf2ea, 0.46), (0x1d2a40, 0.6)),
+    s("london", "伦敦", "London", "scenes/london.png", (0xeeeef4, 0.66), (0x161c32, 0.62)),
+    s("rome", "罗马", "Rome", "scenes/rome.png", (0xfbf0ea, 0.52), (0x2a1c2a, 0.6)),
+    s("barcelona", "巴塞罗那", "Barcelona", "scenes/barcelona.png", (0xf6f4ee, 0.5), (0x1e3046, 0.62)),
 ];
 
 /// The scene called `id`; the meadow for an empty or unknown one.

@@ -1214,9 +1214,331 @@ def sanfrancisco(N=48):
         frames.append(d)
     return pal, frames, 1
 
+def london(N=48):
+    """Westminster on a drizzly evening: the Elizabeth Tower and the Houses of Parliament lit gold
+    over the Thames, the London Eye turning behind them, a red bus crossing Westminster Bridge."""
+    pal = ['#232c4a', '#3e4a72', '#7c7898', '#d79e86', '#171b2c', '#2f3246', '#7d5e3e', '#d1a35a',
+           '#fff0c2', '#c8302c', '#e6eaf4', '#6aa0e0', '#1a2240', '#34466e', '#f6c66a', '#6e1c1c']
+    WL = 172
+    c = C(); c.vgrad(0, WL, [0, 1, 2, 3])
+    r = random.Random(131)
+    # the far bank and the Shard
+    x = 0
+    while x < W:
+        w = r.randrange(8, 22); h = r.randrange(148, 162)
+        c.rect(x, h, x + w, WL, 5); lit_windows(c, x + 1, h + 2, x + w - 1, WL - 1, r, [14], 0.12, 3, 4, 1, 1); x += w
+    for y in range(74, 162):
+        hw = (y - 74) * 0.12
+        for xx in range(int(360 - hw), int(360 + hw) + 1): c.put(xx, y, 5 if xx < 360 else 4)
+        if y % 5 == 0 and r.random() < 0.5: c.put(360 + r.randrange(-int(hw) - 1, int(hw) + 1), y, 14)
+    sky = bytes(c.p)   # where the Eye may show
+    # the Houses of Parliament: a long gold front of bays and pinnacles
+    X0, X1, TOP = 70, 240, 140
+    shaded(c, X0, TOP, X1, WL, [7, 6], 0.1, 0.6)
+    for xx in range(X0, X1, 5):
+        c.rect(xx, TOP, xx + 1, WL, 6); c.rect(xx, TOP - 6, xx + 1, TOP, 7); c.put(xx, TOP - 7, 8)
+    c.rect(X0, TOP, X1, TOP + 1, 8)
+    for yy in (146, 156):
+        for xx in range(X0 + 2, X1 - 2, 5): c.rect(xx, yy, xx + 2, yy + 6, 14 if r.random() < 0.7 else 6)
+    def tower(x0, x1, top, body=7):
+        shaded(c, x0, top, x1, WL, [body, 6], 0.1, 0.7)
+        c.rect(x0, top, x1, top + 1, 8)
+        for (px_) in (x0, x1 - 1):
+            c.rect(px_, top - 8, px_ + 1, top, 7); c.put(px_, top - 9, 8)
+        for xx in range(x0 + 2, x1 - 2, 2): c.put(xx, top - 2, 7)
+        for yy in range(top + 6, WL - 8, 10):
+            for xx in range(x0 + 3, x1 - 3, 5): c.rect(xx, yy, xx + 2, yy + 6, 14)
+    tower(74, 100, 70); c.rect(87, 50, 88, 70, 6); c.rect(88, 51, 94, 55, 9)          # Victoria Tower, its flag
+    c.rect(154, 112, 167, TOP, 7); c.rect(160, 112, 167, TOP, 6)                         # the central lantern
+    for y in range(90, 112):
+        hw = 6.5 * (y - 90) / 22
+        for xx in range(int(160.5 - hw), int(160.5 + hw) + 1): c.put(xx, y, 7 if xx <= 160 else 6)
+    c.put(160, 89, 8)
+    tower(196, 210, 124); tower(118, 128, 130)
+    # the Elizabeth Tower
+    cx = 252
+    shaded(c, 242, 62, 263, WL, [7, 6], 0.05, 0.75)
+    for xx in (246, 252, 258): c.rect(xx, 64, xx + 1, WL, 6)
+    for yy in range(70, WL, 14): c.rect(242, yy, 263, yy + 1, 6)
+    shaded(c, 240, 42, 265, 63, [7, 6], 0.05, 0.7); c.rect(239, 62, 266, 64, 8)
+    disc(c, cx + 0.5, 52, 9, 7); disc(c, cx + 0.5, 52, 7.5, 8)
+    for k in range(12):
+        a = TAU * k / 12; c.put(cx + 0.5 + 6.5 * math.sin(a), 52 - 6.5 * math.cos(a), 6)
+    line(c, cx + 0.5, 52, cx + 0.5, 46.5, 1, 1, 4); line(c, cx + 0.5, 52, cx + 4, 54, 1, 1, 4)
+    shaded(c, 243, 30, 262, 42, [7, 6], 0.05, 0.7); c.rect(241, 40, 264, 42, 8)
+    for ax in (245, 250, 255): c.rect(ax, 32, ax + 3, 40, 14); c.put(ax + 1, 31, 14)
+    for y in range(8, 30):
+        hw = 9.5 * ((y - 8) / 22) ** 1.2
+        for xx in range(int(cx + 0.5 - hw), int(cx + 0.5 + hw) + 1): c.ramp(xx, y, [7, 6], 0.1 + 0.8 * (xx - cx + hw) / (2 * hw + 1))
+    for px_ in (242, 262, 247, 257): c.rect(px_, 22, px_ + 1, 30, 7); c.put(px_, 21, 8)
+    c.rect(cx, 2, cx + 1, 8, 7); c.put(cx, 1, 8)
+    # Westminster Bridge, its lamps
+    c.vgrad(WL, H, [13, 12])
+    c.rect(0, WL - 1, 242, WL + 3, 5); c.rect(0, WL - 1, 242, WL, 6)
+    c.rect(263, 164, W, 171, 5); c.rect(263, 164, W, 165, 2); c.rect(263, 170, W, 171, 4)
+    for px_ in range(270, W + 40, 44):
+        c.rect(px_ - 4, 171, px_ + 4, 188, 5)
+        disc(c, px_ + 22, 188, 17, 4, mask=lambda a, b: b >= 171 and b < 188)
+    for lx in list(range(276, W, 22)) + list(range(10, 240, 30)):
+        y0 = 156 if lx > 262 else 164
+        c.rect(lx, y0, lx + 1, y0 + (8 if lx > 262 else 7), 4); c.put(lx, y0 - 1, 8); halo(c, lx, y0 - 1, 1, 5, 14, 0.5)
+    reflect = [(xx, WL - y, c.get(xx, y)) for y in range(10, WL - 2) for xx in range(0, W, 2) if c.get(xx, y) in (7, 8, 14)]
+    drops = [(r.uniform(0, W + 60), r.uniform(0, H + 20), r.choice([1, 1, 2])) for _ in range(110)]
+    frames = []
+    EX, EY, ER = 34, 102, 50
+    for f in range(N):
+        d = c.copy(); t = f / N
+        # the Eye: 32 capsules and their spokes, turning one sixteenth in a loop
+        rot = TAU / 16 * t
+        def eye(x, y, col):
+            x, y = int(x), int(y)
+            if 0 <= x < W and 0 <= y < H and sky[y * W + x] <= 3 and d.p[y * W + x] <= 3: d.p[y * W + x] = col
+        for k in range(360):
+            a = TAU * k / 360; eye(EX + ER * math.cos(a), EY + ER * math.sin(a), 10); eye(EX + (ER - 3) * math.cos(a), EY + (ER - 3) * math.sin(a), 11 if k % 6 < 3 else 2)
+        for k in range(32):
+            a = rot + TAU * k / 32; ca, sa = math.cos(a), math.sin(a)
+            for i in range(4, ER - 3, 3): eye(EX + i * ca, EY + i * sa, 10 if i % 2 else 2)
+            px_, py = EX + (ER + 2) * ca, EY + (ER + 2) * sa
+            eye(px_, py, 10); eye(px_ + 1, py, 14); eye(px_, py + 1, 10)
+        for side in (-1, 1):
+            for i in range(0, 70): eye(EX + side * i * 0.32, EY + i, 2)
+        disc(d, EX, EY, 2.5, 10, mask=lambda a, b: sky[b * W + a] <= 3 if 0 <= a < W and 0 <= b < H else False)
+        # the river: the lights shiver in it
+        rf = random.Random(f // 2)
+        for (xx, depth, col) in reflect:
+            yy = WL + 3 + depth * 0.4 + rf.uniform(0, 2)
+            if int(yy) % 2 or rf.random() > 0.5 * (1 - depth / 130): continue
+            if yy < H and not (263 <= xx + 1 and 171 <= yy < 188 and d.get(xx, yy) in (4, 5)):
+                d.put(xx + rf.choice([-1, 0, 1]), yy, 14 if col != 7 else 7)
+        # a bus going over the bridge, gone behind the tower
+        bx = W + 8 - t * (W + 30 - 236)
+        for xx in range(int(bx), int(bx) + 22):
+            if xx < 264 or xx >= W: continue
+            d.rect(xx, 153, xx + 1, 164, 9); d.put(xx, 163, 15)
+            if (xx - int(bx)) % 4 and 1 < xx - int(bx) < 21: d.put(xx, 155, 14); d.put(xx, 156, 14); d.put(xx, 159, 14); d.put(xx, 160, 14)
+            if (xx - int(bx)) in (4, 5, 16, 17): d.put(xx, 164, 4)
+        if 264 <= bx < W: d.put(bx, 161, 8)
+        for (x0, y0, k) in drops:
+            y = (y0 + f * (H + 20) * k / N) % (H + 20) - 10; x = x0 - y * 0.25
+            for j in range(3): d.dot(x - j * 0.25, y + j, 2, 0.9)
+        frames.append(d)
+    return pal, frames, 1
+
+def rome(N=48):
+    """Rome at sunset: the Colosseum's arches warm in the last light, its broken outer ring on the
+    right, St Peter's dome far off against the sun, umbrella pines, and swallows wheeling."""
+    pal = ['#41508e', '#8070a8', '#e08e98', '#f6c486', '#fff1c6', '#5c3a40', '#8a5644', '#c4845a',
+           '#ecb683', '#1c2620', '#3c5634', '#b0482c', '#2c1c24', '#7d5266', '#ffdc8c', '#3a2c44']
+    c = C(); c.vgrad(0, 176, [0, 1, 2, 3])
+    r = random.Random(141)
+    SX, SY = 70, 150
+    halo(c, SX, SY, 10, 70, 3, 0.55); halo(c, SX, SY, 10, 26, 4, 0.6); disc(c, SX, SY, 10, 4)
+    for (cx_, cy_, w, h) in ((150, 70, 60, 3), (250, 52, 80, 4), (340, 90, 50, 3), (40, 100, 40, 2)):
+        cloud(c, cx_, cy_, w, h, 3, 2)
+    # the city beyond, St Peter's dome
+    x = 0
+    while x < W:
+        w = r.randrange(10, 26); h = r.randrange(160, 172)
+        c.rect(x, h, x + w, 200, 13); x += w
+    c.rect(96, 150, 126, 162, 13); c.rect(100, 140, 122, 150, 13)
+    for y in range(120, 141):
+        hw = 13 * math.sqrt(max(0., 1 - ((140 - y) / 20.5) ** 2))
+        for xx in range(int(111 - hw), int(111 + hw) + 1): c.put(xx, y, 13 if xx < 108 else 5)
+    for xx in range(100, 123, 3): c.rect(xx, 142, xx + 1, 150, 5)
+    c.rect(109, 112, 113, 120, 13); c.rect(110, 106, 112, 112, 13); c.put(111, 105, 14)
+    for (dx_, dr) in ((40, 5), (180, 4), (226, 6)):
+        for y in range(164 - dr, 165):
+            hw = dr * math.sqrt(max(0., 1 - ((164 - y) / (dr + .5)) ** 2)); c.rect(dx_ - hw, y, dx_ + hw + 1, y + 1, 5)
+    # roofs nearer: ochre walls, terracotta tiles
+    x = -6
+    while x < 160:
+        w = r.randrange(14, 26); h = r.randrange(172, 184)
+        shaded(c, x, h, x + w, 205, [7, 6], 0.1, 0.8)
+        for k in range(5): c.rect(x - 1 + k, h - k, x + w + 1 - k, h - k + 1, 11 if k < 4 else 6)
+        lit_windows(c, x + 3, h + 5, x + w - 3, 200, r, [12, 14], 0.4, 5, 7, 2, 3)
+        x += w
+    # the Colosseum
+    CX, R = 272, 124
+    def cy(y0, u): return y0 + 0.11 * (206 - y0) * u * u
+    def top_of(u):
+        if u < 0.18: return 66
+        if u > 0.5: return 130
+        k = (u - 0.18) / 0.32
+        return 66 + int(k * 4) * 16 + (int(k * 16) % 4) * 4
+    LV = [192, 162, 130, 98, 66]
+    arches = []
+    for k in range(-14, 15):
+        th = k * math.pi / 28
+        if abs(th) < 1.42: arches.append((CX + R * math.sin(th), R * math.pi / 28 * math.cos(th) * 0.33))
+    for x in range(CX - R, min(W, CX + R + 1)):
+        u = (x - CX) / R
+        t0 = cy(top_of(u), u)
+        for y in range(int(cy(LV[0], u)) - 1, int(t0) - 1, -1):
+            c.ramp(x, y, [8, 7, 6], 0.08 + 0.85 * (u + 1) / 2 + 0.1 * (hn(x, y, 7) - 0.5))
+        # behind the broken ring, the inner walls
+        if t0 > cy(98, u) - 1:
+            for y in range(int(cy(104, u)), int(t0)):
+                c.ramp(x, y, [7, 6, 5], 0.3 + 0.6 * (u + 1) / 2)
+                if (x // 6 + (y - 104) // 10) % 2 and (y - 104) % 10 > 3 and x % 6 > 2: c.put(x, y, 12)
+    for i in range(4):
+        for x in range(CX - R, min(W, CX + R + 1)):
+            u = (x - CX) / R; yb, yt = cy(LV[i], u), cy(LV[i + 1], u)
+            if yt < cy(top_of(u), u) - 0.5: continue
+            c.put(x, yt, 8 if u < 0.3 else 7); c.put(x, yt + 1, 6); c.put(x, yt + 2, 7)
+            if i == 3:
+                for (ax, hw) in arches[::2]:
+                    if abs(x - ax) < hw * 0.5:
+                        for y in range(int(yt + 10), int(yt + 18)): c.put(x, y, 12)
+                continue
+            for (ax, hw) in arches:
+                dx = abs(x - ax)
+                if dx >= hw: continue
+                spring = yt + 5 + hw
+                for y in range(int(yt + 5), int(yb - 1)):
+                    if y >= spring or dx * dx + (y - spring) ** 2 <= hw * hw:
+                        c.put(x, y, 12 if y > spring - hw * 0.4 or hn(x, y, 3) < 0.7 else 6)
+                if dx > hw - 1.2:
+                    for y in range(int(yt + 3), int(yb - 1)): c.put(x, y, 8 if u < 0 else 7)
+    # the ground, cypresses, the umbrella pines
+    c.vgrad(198, H, [7, 6, 5])
+    for y in range(198, H):
+        for xx in range(W):
+            if hn(xx // 2, y, 6) < 0.04: c.put(xx, y, 8)
+    for (px_, h) in ((150, 54), (160, 66), (172, 48), (390, 50)):
+        for y in range(202 - h, 202):
+            hw = 4.5 * math.sin(math.pi * min(1., (y - (202 - h)) / h * 0.9 + 0.08)) ** 0.8
+            for xx in range(int(px_ - hw), int(px_ + hw) + 1): c.put(xx, y, 10 if xx < px_ - 1 else 9)
+    def umbrella(cx_, cy_, rx, tx, ty):
+        line(c, tx, ty, cx_ + 4, cy_ + 4, 5, 3, 5)
+        line(c, cx_ + 2, cy_ + 6, cx_ - rx * 0.4, cy_ + 2, 2, 1, 5); line(c, cx_ + 4, cy_ + 6, cx_ + rx * 0.5, cy_ + 1, 2, 1, 5)
+        for (ox, oy, rr) in ((0, 0, 1), (-0.45, 0.1, 0.55), (0.45, 0.05, 0.6), (-0.2, -0.12, 0.6), (0.25, -0.1, 0.55)):
+            blob(c, cx_ + ox * rx, cy_ + oy * rx * 0.4, rx * rr, [10, 9, 9], squash=0.32, rough=0.5, seed=int(cx_ + ox * 10))
+    umbrella(38, 60, 62, 60, H); umbrella(372, 44, 48, 352, H)
+    birds = [(r.random(), r.random(), r.uniform(-14, 14), r.uniform(-8, 8)) for _ in range(22)]
+    frames = []
+    for f in range(N):
+        d = c.copy(); t = f / N
+        for (p1, p2, ox, oy) in birds:
+            x = 220 + 110 * math.sin(TAU * (t + p1 * 0.15)) + ox; y = 48 + 22 * math.sin(TAU * (2 * t + p2 * 0.1)) + oy
+            up = math.sin(TAU * (t * 9 + p1)) > 0
+            d.put(x, y, 15); d.put(x - 1, y - 1 if up else y, 15); d.put(x + 1, y - 1 if up else y, 15)
+            d.put(x - 2, y - 1 if up else y + 1, 15); d.put(x + 2, y - 1 if up else y + 1, 15)
+        rf = random.Random(f // 3)
+        for _ in range(40):
+            a = rf.uniform(0, TAU); rr = rf.uniform(11, 20); d.dot(SX + rr * math.cos(a), SY + rr * math.sin(a), 4, 0.9) if d.get(SX + rr * math.cos(a), SY + rr * math.sin(a)) in (3, 4) else None
+        frames.append(d)
+    return pal, frames, 1
+
+def barcelona(N=48):
+    """Barcelona from Park Güell: the Sagrada Família's spires over the Eixample's blocks, a crane
+    still at work, the sea beyond, palms swaying over the mosaic bench, and gulls."""
+    pal = ['#3f86d0', '#7cb6e6', '#cde4f0', '#fff6dc', '#dcb68a', '#a8805c', '#6b5040', '#ece0c8',
+           '#c49c7c', '#be5c3c', '#2a6aa2', '#5aa8d2', '#2c5a30', '#6ea040', '#5a3e2c', '#f2c447']
+    c = C(); c.vgrad(0, 124, [0, 1, 2])
+    r = random.Random(151)
+    for (cx_, cy_, w, h) in ((60, 40, 30, 7), (300, 28, 40, 8), (230, 70, 22, 5)):
+        cloud(c, cx_, cy_, w, h, 3, 2)
+    HZ = 124
+    c.vgrad(HZ, 146, [11, 10])
+    glints = [(r.randrange(W), r.randrange(HZ + 1, 146), r.random()) for _ in range(120)]
+    # Montjuïc in the haze, the Torre Glòries by the sea
+    hill = [HZ + 4 - 14 * math.exp(-((x - 40) / 46) ** 2) for x in range(W)]
+    for x in range(0, 110):
+        for y in range(int(hill[x]), HZ + 4): c.dot(x, y, 5, 0.55); c.dot(x, y, 2, 0.3)
+    for y in range(92, 150):
+        hw = 8 * math.sqrt(min(1., (y - 91) / 10))
+        for xx in range(int(330 - hw), int(330 + hw) + 1):
+            c.put(xx, y, 11 if (xx + y // 2) % 3 else (2 if xx < 328 else 10))
+    # the Eixample: rows of blocks, nearer and taller as they come
+    rows = [138, 144, 151, 159, 168, 178, 190]
+    for i, ry in enumerate(rows):
+        x = -r.randrange(0, 20); hgt = 3 + i * 2
+        c.rect(0, ry, W, H if i == len(rows) - 1 else ry + hgt + 4, 8)
+        while x < W:
+            w = r.randrange(10, 18) + i * 3; up = r.randrange(0, 2 + i); y0 = ry - up
+            wall = r.choice([7, 7, 7, 4, 3])
+            c.rect(x, y0, x + w - 1, ry + hgt + 4, wall); c.rect(x + w - 3, y0, x + w - 1, ry + hgt + 4, 8 if wall != 4 else 5)
+            c.rect(x, y0 - 1, x + w - 1, y0, 9 if r.random() < 0.6 else 5)
+            lit_windows(c, x + 1, y0 + 2, x + w - 4, ry + hgt + 3, r, [8 if wall != 4 else 5], 0.55, 3, 3, 1, 1)
+            x += w
+            if i > 2 and r.random() < 0.12:
+                for k in range(4): blob(c, x + k * 3 - 4, ry - 1, 1.6 + i * 0.25, [13, 12], squash=0.8, rough=0.3, seed=x + k)
+    # the Sagrada Família
+    def spire(x, top, w, base=176, crown=15):
+        L = base - top
+        for y in range(top, base):
+            k = min(1., (y - top) / (0.5 * L)); hw = max(0.6, w / 2 * (1 - (1 - k) ** 2))
+            for xx in range(int(x - hw), int(x + hw) + 1):
+                tt = 0.05 + 0.85 * (xx - x + hw) / (2 * hw + 1)
+                if 0.25 < (y - top) / L < 0.8 and (y + 2 * xx) % 6 == 0 and abs(xx - x) < hw - 0.5: c.put(xx, y, 6)
+                else: c.ramp(xx, y, [4, 5, 6], tt)
+        disc(c, x, top - 1, max(1., w / 5), crown); c.put(x, top - 2 - max(1, w // 5), 3)
+    shaded(c, 108, 128, 216, 178, [4, 5, 6])
+    for gx in range(112, 214, 12):
+        for y in range(118, 129):
+            hw = 6 * (y - 117) / 11; c.rect(gx + 6 - hw, y, gx + 6 + hw + 1, y + 1, 5 if gx > 160 else 4)
+        c.rect(gx + 4, 134, gx + 8, 158, 6); disc(c, gx + 6, 134, 2, 6)
+    for (x, top, w) in ((198, 58, 7), (206, 48, 7), (214, 58, 6), (190, 66, 6)): spire(x, top, w, crown=9)
+    for (x, top, w) in ((152, 30, 10), (188, 30, 10)): spire(x, top, w, crown=3)
+    spire(176, 34, 10, crown=15); spire(170, 10, 14, crown=3)
+    c.rect(170, 0, 171, 9, 3); c.rect(166, 3, 175, 4, 3); c.put(170, 3, 15)
+    for (x, top, w) in ((112, 54, 8), (124, 40, 9), (138, 40, 9), (150, 54, 8)): spire(x, top, w, crown=15)
+    disc(c, 152, 26, 2, 3)
+    # a crane beside it
+    c.rect(232, 26, 234, 176, 15)
+    for y in range(28, 176, 4): c.put(233, y, 6)
+    c.rect(212, 26, 290, 28, 15); c.rect(212, 24, 226, 28, 6)
+    for xx in range(226, 290, 4): c.put(xx, 27, 6)
+    line(c, 233, 14, 212, 26, 1, 1, 15); line(c, 233, 14, 290, 26, 1, 1, 15)
+    # the bench: Gaudí's mosaic, serpentine along the foreground
+    edge = [204 + 7 * math.sin(x / 19) + 2 * math.sin(x / 7) for x in range(W)]
+    tiles = [3, 15, 11, 1, 13, 9, 7, 3]
+    for x in range(W):
+        top = int(edge[x])
+        for y in range(top, H):
+            col = tiles[int(hn(x // 3, (y - top) // 2 + (x // 3) % 2, 8) * len(tiles)) % len(tiles)]
+            if (x % 3 == 0 and hn(x, y, 1) < 0.5) or (y - top) % 2 == 1 and hn(x, y, 2) < 0.4: col = 7
+            c.put(x, y, col)
+        c.put(x, top, 3); c.put(x, top + 1, 7)
+        for y in range(top + 10, H): c.dot(x, y, 8, (y - top - 10) / 20)
+    palms = [(30, 218, 46, 66, 0.0), (368, 214, 352, 76, 0.4)]
+    for (bx, by, tx, ty, _) in palms:
+        for i in range(60):
+            u = i / 59; x = bx + (tx - bx) * u + 10 * math.sin(math.pi * u) * (1 if tx > bx else -1); y = by + (ty - by) * u
+            disc(c, x, y, 2.4 - u * 0.8, 14)
+            if i % 4 == 0: c.put(x - 1, y, 6); c.put(x + 1, y, 6)
+    gulls = [(r.uniform(40, 360), r.uniform(60, 110), r.random()) for _ in range(4)]
+    frames = []
+    for f in range(N):
+        d = c.copy(); t = f / N
+        for (x, y, ph) in glints:
+            if math.sin(TAU * (t * 2 + ph)) > 0.7: d.put(x, y, 3); d.put(x + 1, y, 2)
+        hook = 256 + 3 * math.sin(TAU * t)
+        line(d, 256, 28, hook, 74, 1, 1, 6); d.rect(hook - 1, 74, hook + 2, 77, 9)
+        for (x0, y0, ph) in gulls:
+            x = x0 + 40 * math.cos(TAU * (t + ph)); y = y0 + 8 * math.sin(TAU * (t + ph))
+            up = math.sin(TAU * (t * 3 + ph)) > 0.5
+            d.put(x, y, 3); d.put(x - 1, y - (1 if up else 0), 3); d.put(x + 1, y - (1 if up else 0), 3)
+            d.put(x - 2, y - (2 if up else 0), 3); d.put(x + 2, y - (2 if up else 0), 3); d.put(x, y + 1, 2)
+        for (bx, by, tx, ty, ph) in palms:
+            sway = 0.07 * math.sin(TAU * (t + ph))
+            for k in range(11):
+                a = math.pi + k * math.pi / 10 + sway + 0.05 * math.sin(TAU * (t * 2 + k / 3))
+                ln = 34 + 8 * hn(k, 0, int(tx))
+                for i in range(int(ln)):
+                    u = i / ln; x = tx + math.cos(a) * ln * u; y = ty + math.sin(a) * ln * u * 0.7 + 22 * u * u
+                    wdt = 3 * math.sin(math.pi * min(1., u * 1.3))
+                    for j in range(int(wdt) + 1):
+                        d.put(x, y + j, 13 if j == 0 else 12)
+                        if j and i % 2: d.put(x - 1, y + j + 1, 12)
+            blob(d, tx, ty, 4, [13, 12], squash=0.8, seed=3)
+        frames.append(d)
+    return pal, frames, 1
+
 SCENES = {'sakura': sakura, 'night': night, 'shore': shore, 'snow': snow, 'autumn': autumn, 'dunes': dunes,
           'rain': rain, 'lake': lake, 'lavender': lavender, 'zen': zen, 'aurora': aurora,
-          'krakow': krakow, 'paris': paris, 'tokyo': tokyo, 'newyork': newyork, 'sanfrancisco': sanfrancisco}
+          'krakow': krakow, 'paris': paris, 'tokyo': tokyo, 'newyork': newyork, 'sanfrancisco': sanfrancisco,
+          'london': london, 'rome': rome, 'barcelona': barcelona}
 
 def encode(pal, frames, mode, path):
     assert len(pal) == 16
