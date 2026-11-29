@@ -1524,4 +1524,5 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("用「打开文件夹」打开旧的 Quiet.md 文档库", "Abre bibliotecas antiguas de Quiet.md con Abrir carpeta"),
     ("页面和文件夹可以移到另一个顶层文件夹，⌘Z 撤销", "Mueve páginas y carpetas a otra carpeta principal, con ⌘Z para deshacer"),
     ("来自 Quiet.md 0.2.0：数据库、专注模式和打字机模式、更清晰的深色模式", "De Quiet.md 0.2.0: bases de datos, modos Concentración y Máquina de escribir, y un modo oscuro más claro"),
+    ("易读字体", "Más fácil de leer"),
 ];

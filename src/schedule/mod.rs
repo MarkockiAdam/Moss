@@ -5,6 +5,7 @@
 //! what is due. The sidebar's card says the same in two lines. The data lives in `model.rs`; this
 //! is its page, its own entity so the workspace only hosts it.
 
+pub mod assignments;
 pub mod calendars;
 mod external;
 pub mod links;
@@ -114,6 +115,11 @@ pub struct SchedulePage {
     x_title: Entity<TextField>,
     x_place: Entity<TextField>,
     _subs: Vec<Subscription>,
+    /// 作业 (fork): the assignments database shown in place of the week, and its view once made.
+    assignments_tab: bool,
+    table: Option<(Entity<crate::table::TableView>, Subscription)>,
+    /// The database file as last seen (`assignments::Db::file`): another write is taken in.
+    db_stamp: Option<u64>,
 }
 
 /// Now, as the schedule counts it: (day, minute, weekday).
@@ -153,6 +159,11 @@ impl SchedulePage {
                 _ => {}
             }));
         }
+        // The assignments database written elsewhere (its own view, an agent, another window): taken in.
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            if this.update(cx, |p, cx| p.follow_db(cx)).is_err() { break }
+        }).detach();
         // The time moves on: the now line, 正在上课 and the countdowns follow it every half minute.
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(30)).await;
@@ -163,6 +174,7 @@ impl SchedulePage {
             data: model::load(), anchor: now().0, days: 7, mini: None, add_menu: false, form: None, error: None,
             scroll: ScrollHandle::new(), placed: false, links: HashMap::new(), notes: vec![], folders: vec![], detail: None, choosing: false, picking: None, find, ext: Default::default(), sheet_since: None, pick_since: None, all_day_open: false, form_note: None, pick_course: String::new(), shown: None, leaving: None, last_pick: None, pick_leaving: None,
             name, kind, place, start, end, course, date, time, until, x_title, x_place, _subs: subs,
+            assignments_tab: false, table: None, db_stamp: None,
         }
     }
 
@@ -177,8 +189,38 @@ impl SchedulePage {
     }
 
     fn commit(&mut self, cx: &mut Context<Self>) {
-        if let Err(e) = model::save(&self.data) { log::warn!("schedule: save failed: {e}"); }
+        if let Err(e) = model::save(&mut self.data) { log::warn!("schedule: save failed: {e}"); }
+        // our own write is no news
+        self.db_stamp = self.data.assignments.as_ref().and_then(|d| fdl_core::table::sqlite::stamp(&d.file));
         cx.notify();
+    }
+
+    /// The assignments database changed on disk since last seen: read again (not while a form is open).
+    fn follow_db(&mut self, cx: &mut Context<Self>) {
+        let Some(db) = self.data.assignments.as_ref() else { return };
+        let now = fdl_core::table::sqlite::stamp(&db.file);
+        if now == self.db_stamp || self.form.is_some() { return }
+        let first = self.db_stamp.is_none();
+        self.db_stamp = now;
+        if first { return }
+        let d = model::load();
+        if d != self.data { self.data = d; cx.notify(); }
+    }
+
+    /// The assignments database's own view, made the first time it is shown.
+    fn table_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<crate::table::TableView>> {
+        if let Some((v, _)) = &self.table { return Some(v.clone()) }
+        let file = self.data.assignments.as_ref()?.file.clone();
+        let state = crate::table::BaseState::open(&file, cx);
+        let shown = crate::table::TableRef::new(file.file_name()?.to_string_lossy().into_owned());
+        let view = cx.new(|cx| crate::table::TableView::new(state, &shown, true, true, window, cx));
+        let sub = cx.subscribe_in(&view, window, |p, _, ev: &crate::table::TableEvent, _, cx| match ev {
+            crate::table::TableEvent::OpenNote(doc) => cx.emit(ScheduleEvent::Open(doc.clone())),
+            crate::table::TableEvent::Close => { p.assignments_tab = false; cx.notify(); }
+            _ => {}
+        });
+        self.table = Some((view.clone(), sub));
+        Some(view)
     }
 
     fn set(&self, f: &Entity<TextField>, s: &str, cx: &mut Context<Self>) { f.update(cx, |f, cx| f.set_text(s, cx)); }
@@ -398,13 +440,17 @@ impl SchedulePage {
                 .child(div().text_size(px(21.)).line_height(px(26.)).font_weight(FontWeight::BOLD).text_color(color::foreground()).child(month))
                 .child(div().text_size(px(21.)).line_height(px(26.)).font_weight(FontWeight::NORMAL).text_color(color::muted_foreground()).child(y2.to_string())))
             .child(div().flex_1())
-            .child(Segmented::new().w(px(124.))
-                .child(Segment::new("sch-day", "Day").no_drag().selected(self.days == 1).on_click(cx.listener(|p, _, _, cx| { p.days = 1; cx.notify(); })))
-                .child(Segment::new("sch-week", "Week").no_drag().selected(self.days == 7).on_click(cx.listener(|p, _, _, cx| { p.days = 7; cx.notify(); }))))
-            .child(div().w(px(6.)))
-            .child(Button::ghost("sch-prev").no_drag().icon("chevron-left").on_click(cx.listener(|p, _, _, cx| p.go(-1, cx))))
-            .child(Button::outline("sch-today").no_drag().sized(ButtonSize::Sm).label("Today").disabled(showing_today && (self.days == 7 || self.anchor == today)).on_click(cx.listener(|p, _, _, cx| p.go_today(cx))))
-            .child(Button::ghost("sch-next").no_drag().icon("chevron-right").on_click(cx.listener(|p, _, _, cx| p.go(1, cx))))
+            .child(Segmented::new().w(px(if self.data.assignments.is_some() { 236. } else { 124. }))
+                .child(Segment::new("sch-day", "Day").no_drag().selected(!self.assignments_tab && self.days == 1).on_click(cx.listener(|p, _, _, cx| { p.days = 1; p.assignments_tab = false; cx.notify(); })))
+                .child(Segment::new("sch-week", "Week").no_drag().selected(!self.assignments_tab && self.days == 7).on_click(cx.listener(|p, _, _, cx| { p.days = 7; p.assignments_tab = false; cx.notify(); })))
+                // 作业 (fork): the assignments as the database they live in
+                .when(self.data.assignments.is_some(), |s| s.child(Segment::new("sch-assignments", "Assignments").no_drag().selected(self.assignments_tab)
+                    .on_click(cx.listener(|p, _, _, cx| { p.assignments_tab = true; p.detail = None; cx.notify(); })))))
+            // the days move only where days show (not over the assignments database)
+            .when(!self.assignments_tab, |d| d.child(div().w(px(6.)))
+                .child(Button::ghost("sch-prev").no_drag().icon("chevron-left").on_click(cx.listener(|p, _, _, cx| p.go(-1, cx))))
+                .child(Button::outline("sch-today").no_drag().sized(ButtonSize::Sm).label("Today").disabled(showing_today && (self.days == 7 || self.anchor == today)).on_click(cx.listener(|p, _, _, cx| p.go_today(cx))))
+                .child(Button::ghost("sch-next").no_drag().icon("chevron-right").on_click(cx.listener(|p, _, _, cx| p.go(1, cx)))))
             .child(div().w(px(6.)))
             .child(div().relative()
                 .child(Button::primary("sch-add").no_drag().sized(ButtonSize::Sm).icon("plus").label("New").on_click(cx.listener(|p, _, _, cx| { p.add_menu = !p.add_menu; cx.notify(); })))
@@ -1139,6 +1185,9 @@ impl SchedulePage {
 impl Render for SchedulePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (today, minute, _) = now();
+        if self.assignments_tab && let Some(view) = self.table_view(window, cx) {
+            return div().id("schedule").size_full().font_family(crate::theme::ui_family()).child(view).into_any_element();
+        }
         // Google, iCloud …: read when the days shown move, or once a minute.
         self.ext_refresh(false);
         let wide = f32::from(window.viewport_size().width) >= PANEL_MIN_WINDOW;
@@ -1149,5 +1198,6 @@ impl Render for SchedulePage {
             .child(div().flex_1().min_h_0().flex()
                 .child(div().flex_1().min_w_0().flex().flex_col().pl(px(8.)).child(heads).child(grid))
                 .children(panel.map(|p| div().id("sch-panel").w(px(PANEL_W)).flex_none().h_full().overflow_y_scroll().border_l_1().border_color(color::border()).child(p))))
+            .into_any_element()
     }
 }

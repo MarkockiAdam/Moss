@@ -1523,4 +1523,5 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("用「打开文件夹」打开旧的 Quiet.md 文档库", "Eski Quiet.md kitaplıklarını Klasör Aç ile açın"),
     ("页面和文件夹可以移到另一个顶层文件夹，⌘Z 撤销", "Sayfaları ve klasörleri başka bir üst düzey klasöre taşıyın; geri almak için ⌘Z"),
     ("来自 Quiet.md 0.2.0：数据库、专注模式和打字机模式、更清晰的深色模式", "Quiet.md 0.2.0’dan: veritabanları, Odak ve Daktilo modları, daha net bir koyu mod"),
+    ("易读字体", "Okuması daha kolay"),
 ];

@@ -711,6 +711,12 @@ fn arrange(term: &str, others: bool, families: &[String], downloads: &[&'static 
     }
     let find = |f: &String| all.iter().find(|(a, _)| a.eq_ignore_ascii_case(f)).cloned();
     let mut list = vec![Choice::Reset];
+    // Moss (fork): the fonts it carries for easier reading (OpenDyslexic), first, for typing and the interface alike.
+    let reading: Vec<_> = crate::fonts::READING.iter().map(|f| f.to_string()).filter_map(|f| find(&f)).collect();
+    if !reading.is_empty() {
+        list.push(Choice::Header(tr("易读字体", "Easier to read").into()));
+        list.extend(reading.iter().map(|(f, d)| font(f, *d, true)));
+    }
     for (label, picks) in [(tr("收藏", "Favorites"), favorites), (tr("最近使用", "Recent"), recent)] {
         let rows: Vec<_> = picks.iter().filter_map(find).take(5).collect();
         if rows.is_empty() { continue }
@@ -2831,6 +2837,15 @@ mod tests {
     /// Sections by class in the interface language's order, the downloads in
     /// theirs (not listed twice), symbols folded, 收藏 / 最近使用 on top, and
     /// a search flat and without the reset.
+    #[test]
+    fn opendyslexic_leads_the_font_lists_when_it_is_there() {
+        let all: Vec<String> = ["Georgia", "Helvetica", "OpenDyslexic"].map(String::from).to_vec();
+        let list = arrange("", false, &all, &[], &[], &[], Lang::En);
+        assert_eq!(list[1], Choice::Header("Easier to read".into()));
+        assert_eq!(fonts(&list)[0], "OpenDyslexic");
+        assert!(!headers(&arrange("", false, &all[..2], &[], &[], &[], Lang::En)).contains(&"Easier to read".to_string()), "only when it is installed");
+    }
+
     #[test]
     fn font_list_is_grouped_and_searched() {
         let all: Vec<String> = ["Georgia", "Helvetica", "Menlo", "PingFang SC", "Songti SC", "Kaiti SC", "Webdings", "LXGW WenKai"].map(String::from).to_vec();

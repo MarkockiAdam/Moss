@@ -18,6 +18,12 @@ pub struct Schedule {
     pub items: Vec<Item>,
     /// Calendars of this Mac (Google, iCloud …) left out of the schedule, by EventKit id.
     pub hidden_calendars: Vec<String>,
+    /// The database the assignments live in (`assignments.rs`); None: still in `items`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assignments: Option<super::assignments::Db>,
+    /// The assignments as last read from that database: what `save` compares against.
+    #[serde(skip)]
+    pub seen: Vec<Item>,
 }
 
 /// One weekly session of a course: "Calculus, Lecture, Mon 9:00–10:30, Room B12".
@@ -341,10 +347,43 @@ impl Schedule {
 fn path() -> std::path::PathBuf { crate::store::Store::settings_dir().join("schedule.json") }
 
 pub fn load() -> Schedule {
-    fdl_core::vfs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let mut s: Schedule = fdl_core::vfs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    // Fork: the assignments move into a database of the library once (`assignments.rs`); one whose
+    // file is gone is made again, with what `schedule.json` still holds.
+    let root = crate::store::Store::legacy_dir();
+    if s.assignments.as_ref().is_none_or(|d| !d.file.exists()) && root.join(crate::store::INTERNAL).exists() {
+        match super::assignments::create(&super::assignments::new_file(&root, crate::settings::lang() == crate::settings::Lang::Zh), &s.items, crate::settings::lang() == crate::settings::Lang::Zh) {
+            Ok(db) => { s.assignments = Some(db); s.items.retain(|i| i.kind != Kind::Assignment); if let Err(e) = write_json(&s) { log::warn!("schedule: {e}"); } }
+            Err(e) => log::warn!("schedule: no assignments database: {e}"),
+        }
+    }
+    if let Some(db) = &s.assignments && let Some(rows) = super::assignments::read(db) {
+        // what an earlier save could not write to the database comes along, and is written next time
+        let left: Vec<Item> = s.items.iter().filter(|i| i.kind == Kind::Assignment && !rows.iter().any(|r| r.id == i.id)).cloned().collect();
+        s.items.retain(|i| i.kind != Kind::Assignment);
+        s.seen = rows.clone();
+        s.items.extend(rows);
+        s.items.extend(left);
+    }
+    s
 }
 
-pub fn save(s: &Schedule) -> anyhow::Result<()> {
+/// Saves the schedule: its assignments into their database (only what changed since `seen`),
+/// the rest into `schedule.json`. `seen` then is what the database holds.
+pub fn save(s: &mut Schedule) -> anyhow::Result<()> {
+    let mut json = s.clone();
+    if let Some(db) = &s.assignments {
+        let now: Vec<Item> = s.items.iter().filter(|i| i.kind == Kind::Assignment).cloned().collect();
+        match super::assignments::write(db, &s.seen, &now) {
+            Ok(()) => { json.items.retain(|i| i.kind != Kind::Assignment); s.seen = now; }
+            // kept in schedule.json until the database takes them
+            Err(e) => log::warn!("schedule: assignments not written to the database: {e}"),
+        }
+    }
+    write_json(&json)
+}
+
+fn write_json(s: &Schedule) -> anyhow::Result<()> {
     use std::io::Write;
     let root = crate::store::Store::settings_dir();
     fdl_core::vfs::create_dir_all(&root)?;

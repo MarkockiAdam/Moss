@@ -26,6 +26,17 @@ fn tidy(mut list: Vec<String>) -> Vec<String> {
     list
 }
 
+/// Fonts Moss carries (fork) for easier reading, offered at the top of both font lists.
+pub const READING: &[&str] = &["OpenDyslexic"];
+
+/// Registers the bundled reading fonts (assets/fonts/opendyslexic, SIL OFL 1.1).
+pub fn load_bundled(cx: &App) {
+    let fonts: Vec<_> = crate::assets::FILES.iter().filter(|(p, _)| p.starts_with("fonts/opendyslexic/") && p.ends_with(".otf")).map(|(_, b)| std::borrow::Cow::Borrowed(*b)).collect();
+    if fonts.is_empty() { return }
+    if let Err(e) = cx.text_system().add_fonts(fonts) { log::warn!("reading fonts: {e}"); return }
+    for f in READING { added(f); }
+}
+
 /// A downloaded family was registered (`font_downloads`): it counts as
 /// installed from now on, and what punctuation it draws is probed again (a
 /// probe before it arrived saw a fallback face).
