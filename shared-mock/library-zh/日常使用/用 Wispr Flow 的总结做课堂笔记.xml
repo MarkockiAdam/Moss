@@ -1,0 +1,7 @@
+<title>用 Wispr Flow 的总结做课堂笔记</title>
+<p>用 Wispr Flow 录下一节课，再让 Moss 把它的总结排成一页方便复习的笔记：要点放在最上面，每个主题连同它的要点各成一节，接下来要做的事变成待办，做出的决定单独放在一个框里。</p>
+<h1>新建课堂总结</h1><ol><li>在 Wispr Flow 里复制这节课的总结。</li><li>选择 文件 › 新建课堂总结，或在文件夹的 + 菜单里选择 课堂总结。</li><li>页面打开时已经填好。在 Moss 生成的「My notes」下写自己的想法，在「Questions」下记下还要问的问题。</li></ol>
+<p>也可以在课表里点一节课，在它的卡片上选择 Lecture summary：页面以这节课命名，关联到它，并放进与课程同名的文件夹（如果有的话）。</p>
+<h1>各部分去了哪里</h1><table><colgroup><col width="250"/><col width="440"/></colgroup><thead><tr><th><p>Wispr Flow 的总结里</p></th><th><p>页面上</p></th></tr></thead><tbody><tr><td><p>开头的一段</p></td><td><p>最上面的蓝色框：用几句话说清这节课</p></td></tr><tr><td><p>一行标题，后面跟着要点</p></td><td><p>「Topics」下的一个标题，要点列在下面</p></td></tr><tr><td><p>下一步，<code>(姓名) 任务</code> 这样的行</p></td><td><p>可以勾选的待办，姓名加粗</p></td></tr><tr><td><p>决定</p></td><td><p>单独的绿色框</p></td></tr></tbody></table>
+<callout emoji="💡" background-color="light-blue" border-color="blue"><p>页面上的标题跟随总结的语言：波兰语的总结会得到 Tematy、Następne kroki、Podjęte decyzje、Moje notatki 和 Pytania 这些标题，英语的则是 Topics、Next steps 等。没有复制总结时，得到的是同样结构的空白页面，可以自己填写。</p></callout>
+<hr/><p>回到 <cite type="doc" href="../欢迎使用 Moss.xml" file-type="docx">欢迎使用 Moss</cite>。</p>

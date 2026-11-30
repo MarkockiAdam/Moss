@@ -66,6 +66,7 @@ KEYS = {
     "08-organize": ("organize", "everyday", False),
     "09-data": ("data", "everyday", False),
     "10-personalize": ("personalize", "everyday", False),
+    "11-lecture-summary": ("lecture-summary", "everyday", False),
 }
 # What is not a DocxXML document (a Markdown file, a 画板, a 数据表) is titled
 # by its file name: key -> title. Its source is copied as it is.
