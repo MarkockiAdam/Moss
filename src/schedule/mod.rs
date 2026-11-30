@@ -26,6 +26,8 @@ pub enum ScheduleEvent {
     Open(String),
     /// A new note for `link`, titled `title`, in the folder named after `course` if there is one.
     NewNote { link: Link, title: String, course: String },
+    /// A lecture summary page for `link` (from a Wispr Flow summary on the clipboard; `lecture_summary`).
+    NewSummary { link: Link, title: String, course: String },
     /// Link `note` to `link` (None: unlink it).
     Link { note: String, link: Option<Link> },
 }
@@ -960,13 +962,21 @@ impl SchedulePage {
                 })));
         } else {
             let (new_link, new_title, new_course) = (link.clone(), f.note_title.clone(), f.course.clone());
-            notes_box = notes_box.child(div().mt(px(4.)).flex().items_center().gap(px(4.)).ml(px(-8.))
+            let lecture = matches!(link, Link::Class { .. });
+            let (sum_link, sum_title, sum_course) = (link.clone(), f.note_title.clone(), f.course.clone());
+            notes_box = notes_box.child(div().mt(px(4.)).flex().flex_wrap().items_center().gap(px(4.)).ml(px(-8.))
                 .child(Button::ghost("det-new").sized(ButtonSize::Sm).icon("plus").label("New note").on_click(cx.listener(move |p, _, _, cx| {
                     p.detail = None; cx.emit(ScheduleEvent::NewNote { link: new_link.clone(), title: new_title.clone(), course: new_course.clone() }); cx.notify();
                 })))
                 .child(Button::ghost("det-link").sized(ButtonSize::Sm).icon("ft-link").label("Link a note…").on_click(cx.listener(|p, _, window, cx| {
                     p.choosing = true; let f = p.find.clone(); f.update(cx, |f, cx| { f.set_text("", cx); f.set_placeholder("Search notes", cx); }); window.focus(&f.read(cx).focus_handle(cx), cx); cx.notify();
-                }))));
+                }))
+                // a lecture recorded with Wispr Flow: its summary, laid out (fork)
+                .when(lecture, |d| d.child(Button::ghost("det-summary").sized(ButtonSize::Sm).icon("doc").label("Lecture summary")
+                    .tip("A page from the Wispr Flow summary on your clipboard", None)
+                    .on_click(cx.listener(move |p, _, _, cx| {
+                        p.detail = None; cx.emit(ScheduleEvent::NewSummary { link: sum_link.clone(), title: sum_title.clone(), course: sum_course.clone() }); cx.notify();
+                    }))))));
         }
         Some(design::scrim().id("det-scrim").occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(|p, _, _, cx| { p.detail = None; cx.notify(); }))

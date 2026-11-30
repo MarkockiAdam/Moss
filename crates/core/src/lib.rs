@@ -16,6 +16,7 @@ pub mod emoji;
 pub mod file_ids;
 pub mod guides;
 pub mod lang;
+pub mod lecture;
 pub mod markdown;
 pub mod merge;
 pub mod merge_file;

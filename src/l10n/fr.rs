@@ -1524,4 +1524,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("页面和文件夹可以移到另一个顶层文件夹，⌘Z 撤销", "Déplacez pages et dossiers vers un autre dossier principal, avec ⌘Z pour annuler"),
     ("来自 Quiet.md 0.2.0：数据库、专注模式和打字机模式、更清晰的深色模式", "De Quiet.md 0.2.0 : bases de données, modes Concentration et Machine à écrire, et un mode sombre plus net"),
     ("易读字体", "Plus facile à lire"),
+    ("新建课堂总结", "Nouveau résumé de cours"),
+    ("课堂总结", "Résumé de cours"),
+    ("空白的课堂总结：先复制 Wispr Flow 的总结再新建，会自动填好", "Un résumé de cours vide. Copiez d’abord un résumé Wispr Flow et il se remplit tout seul."),
 ];

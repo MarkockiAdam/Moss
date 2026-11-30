@@ -16,6 +16,10 @@ impl Workspace {
         match ev {
             ScheduleEvent::Open(id) => self.open(id, window, cx),
             ScheduleEvent::NewNote { link, title, course } => self.new_note_for(link.clone(), title.clone(), course.clone(), window, cx),
+            ScheduleEvent::NewSummary { link, title, course } => {
+                let parent = self.course_folder(course);
+                self.new_lecture_summary(Some(link.clone()), title.clone(), parent, window, cx)
+            }
             ScheduleEvent::Link { note, link } => self.link_note(note, link.as_ref(), cx),
         }
     }
@@ -23,14 +27,25 @@ impl Workspace {
     /// 新建笔记 from the schedule: a document titled for the lecture, linked to it, in the folder named
     /// after its course when there is one (else the default place), and opened.
     fn new_note_for(&mut self, link: Link, title: String, course: String, window: &mut Window, cx: &mut Context<Self>) {
-        let (l, t, c) = (link.clone(), title.clone(), course.clone());
-        if !self.save_before(cx, move |w, window, cx| w.new_note_for(l.clone(), t.clone(), c.clone(), window, cx)) { return }
-        let parent = (!course.is_empty()).then(|| self.entries.iter()
-            .find(|e| e.meta.folder.is_some() && e.note.is_none() && e.title.trim().eq_ignore_ascii_case(course.trim())).map(|e| e.id.clone())).flatten();
         let doc = crate::model::Document { title: crate::model::RichText::plain(title), ..Default::default() };
+        let parent = self.course_folder(&course);
+        self.new_linked_doc(Some(link), doc, parent, window, cx);
+    }
+
+    /// The folder named after `course`, if the library has one.
+    pub(crate) fn course_folder(&self, course: &str) -> Option<String> {
+        (!course.is_empty()).then(|| self.entries.iter()
+            .find(|e| e.meta.folder.is_some() && e.note.is_none() && e.title.trim().eq_ignore_ascii_case(course.trim())).map(|e| e.id.clone())).flatten()
+    }
+
+    /// `doc` written into folder `parent` (None: the default place), linked to `link` when there is
+    /// one, and opened with the caret in it.
+    pub(crate) fn new_linked_doc(&mut self, link: Option<Link>, doc: crate::model::Document, parent: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let (l, d, p) = (link.clone(), doc.clone(), parent.clone());
+        if !self.save_before(cx, move |w, window, cx| w.new_linked_doc(l.clone(), d.clone(), p.clone(), window, cx)) { return }
         match self.store.create_from_in(&doc, parent.as_deref()) {
             Ok(id) => {
-                if let Err(e) = self.store.update_meta(&id, |m| m.event = Some(link.key())) { log::warn!("schedule: linking the new note failed: {e}"); }
+                if let Some(link) = &link && let Err(e) = self.store.update_meta(&id, |m| m.event = Some(link.key())) { log::warn!("schedule: linking the new note failed: {e}"); }
                 self.entries.set(self.store.list());
                 self.sort();
                 if let Some(p) = &parent { self.expanded.insert(p.clone()); }

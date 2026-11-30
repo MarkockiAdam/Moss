@@ -51,6 +51,7 @@ mod typewriter;
 mod zoom;
 mod import_sources;
 mod onboarding;
+mod lecture_summary;
 mod scenes;
 mod wallpaper;
 mod schedule;

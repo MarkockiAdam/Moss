@@ -162,10 +162,13 @@ impl Workspace {
     pub(crate) fn create_rows(&self, parent: Option<String>, cx: &mut Context<Self>) -> Vec<crate::design::MenuItem> {
         // each kind its own solid, coloured mark (assets/illus/kinds), so a glance tells them apart
         let row = |id: &'static str, kind: &'static str, label: &'static str| crate::design::MenuItem::new(id).leading(img(format!("illus/kinds/{kind}.svg")).flex_none().size(px(18.))).label(label);
-        let (doc_parent, md_parent, board_parent, table_parent, folder_parent) = (parent.clone(), parent.clone(), parent.clone(), parent.clone(), parent);
+        let (doc_parent, md_parent, board_parent, table_parent, folder_parent) = (parent.clone(), parent.clone(), parent.clone(), parent.clone(), parent.clone());
+        let summary_parent = parent;
         let mut out = vec![
             row("create-document", "doc", tr("文档", "Document")).on_click(cx.listener(move |w, _, window, cx| { w.row_menu = None; w.create_doc(false, doc_parent.clone(), window, cx) })),
             row("create-markdown", "markdown", "Markdown").on_click(cx.listener(move |w, _, window, cx| { w.row_menu = None; w.create_doc(true, md_parent.clone(), window, cx) })),
+            // fork: a page from the Wispr Flow summary on the clipboard (`lecture_summary`)
+            row("create-lecture-summary", "doc", tr("课堂总结", "Lecture summary")).on_click(cx.listener(move |w, _, window, cx| { w.row_menu = None; w.create_menu = None; w.new_lecture_summary(None, String::new(), summary_parent.clone(), window, cx) })),
         ];
         // 数据库 above 画板 (the maintainer, 2026-11-25: the more finished of the two first).
         out.push(row("create-table", "datatable", crate::settings::text("数据库")).on_click(cx.listener(move |w, _, window, cx| { w.row_menu = None; w.create_table(table_parent.clone(), window, cx) })));
