@@ -41,14 +41,29 @@ fn from_ms(ms: i64) -> (Day, Option<Minute>) {
 
 fn text(v: &Value) -> String { match v { Value::Text(s) => s.clone(), _ => String::new() } }
 
-/// The assignments in the file, and whether rows made in the database were given ids (written back
-/// at once). None: the file or its table can't be read.
-pub fn read(db: &Db) -> Option<Vec<Item>> {
+/// A course's colour (`theme::FOLDER_COLORS`, as its classes and folder have it) as the 课程 option
+/// slot that looks the same (`table::style::tag_colors`: blue, lime, yellow, orange, rose, pink,
+/// purple, cyan, sky, neutral), so its tag matches the schedule.
+pub fn slot_of(color: &str) -> Option<u8> {
+    Some(match color { "blue" => 0, "green" => 1, "yellow" => 2, "orange" => 3, "red" => 4, "purple" => 6, "gray" => 9, _ => return None })
+}
+
+fn slot_in(courses: &[(String, u8)], name: &str) -> Option<u8> { courses.iter().find(|(c, _)| c == name).map(|&(_, s)| s) }
+
+/// The assignments in the file. Rows made in the database are given ids, and 课程 options take
+/// their course's colour from `courses` (name, slot), both written back at once. None: the file or
+/// its table can't be read.
+pub fn read(db: &Db, courses: &[(String, u8)]) -> Option<Vec<Item>> {
     let (mut base, _) = tb::sqlite::load_marked(&db.file).ok()?;
     let t = base.tables.iter_mut().find(|t| t.id == db.table)?;
+    let mut given = tb::Dirty::default();
+    if let Some(f) = t.field_mut(db.course) {
+        for o in &mut f.opts.options {
+            if let Some(slot) = slot_in(courses, &o.name) && o.color != slot { o.color = slot; given.schema.insert(db.table); }
+        }
+    }
     let course = t.field(db.course).cloned();
     let (title, blank) = (t.field(db.title).cloned()?, Table::default());
-    let mut given = tb::Dirty::default();
     let mut out = vec![];
     for r in &mut t.records {
         let mut id = text(r.get(db.id));
@@ -64,7 +79,7 @@ pub fn read(db: &Db) -> Option<Vec<Item>> {
 
 /// Writes what changed between `seen` (the assignments as last read) and `now`: changed and new
 /// rows, and the rows of assignments deleted in the schedule. Rows the schedule never saw stay.
-pub fn write(db: &Db, seen: &[Item], now: &[Item]) -> anyhow::Result<()> {
+pub fn write(db: &Db, seen: &[Item], now: &[Item], courses: &[(String, u8)]) -> anyhow::Result<()> {
     let before: HashMap<&str, &Item> = seen.iter().map(|i| (i.id.as_str(), i)).collect();
     let changed: Vec<&Item> = now.iter().filter(|i| before.get(i.id.as_str()) != Some(i)).collect();
     let kept: HashSet<&str> = now.iter().map(|i| i.id.as_str()).collect();
@@ -75,13 +90,13 @@ pub fn write(db: &Db, seen: &[Item], now: &[Item]) -> anyhow::Result<()> {
     let writer = base.writer.0.clone();
     let mut dirty = tb::Dirty::default();
     let ti = base.tables.iter().position(|t| t.id == db.table).ok_or_else(|| anyhow::anyhow!("the assignments table is gone"))?;
-    // a course not yet an option of 课程 becomes one
+    // a course not yet an option of 课程 becomes one, in its course's colour
     let wanted: Vec<String> = changed.iter().map(|i| i.course.clone()).filter(|c| !c.is_empty()).collect();
     for name in wanted {
         let has = base.tables[ti].field(db.course).is_none_or(|f| f.option_named(&name).is_some());
         if has { continue }
         let id = base.new_id();
-        if let Some(f) = base.tables[ti].field_mut(db.course) { let color = (f.opts.options.len() % 10) as u8; f.opts.options.push(SelectOption { id, name, color }); dirty.schema.insert(db.table); }
+        if let Some(f) = base.tables[ti].field_mut(db.course) { let color = slot_in(courses, &name).unwrap_or((f.opts.options.len() % 10) as u8); f.opts.options.push(SelectOption { id, name, color }); dirty.schema.insert(db.table); }
     }
     let ids: Vec<u64> = (0..changed.len()).map(|_| base.ids.fresh()).collect();
     let t = &mut base.tables[ti];
@@ -116,7 +131,7 @@ pub fn write(db: &Db, seen: &[Item], now: &[Item]) -> anyhow::Result<()> {
 
 /// A new database at `file` holding `items` (the assignments until now); its columns named in the
 /// interface language.
-pub fn create(file: &Path, items: &[Item], zh: bool) -> anyhow::Result<Db> {
+pub fn create(file: &Path, items: &[Item], courses: &[(String, u8)], zh: bool) -> anyhow::Result<Db> {
     let n = |z: &str, e: &str| if zh { z.to_string() } else { e.to_string() };
     let mut base = Base::default();
     let field = |base: &mut Base, name: String, ty: FieldType| { let mut opts = tb::field::default_opts(ty); if ty == FieldType::Date { opts.time = true; } Field { id: base.new_id(), name, ty, opts, desc: String::new() } };
@@ -134,7 +149,7 @@ pub fn create(file: &Path, items: &[Item], zh: bool) -> anyhow::Result<Db> {
     base.tables.push(Table { id: db.table, name: n("作业", "Assignments"), fields, records: vec![], views: vec![view], next_auto: 1 });
     tb::sqlite::create(file, &base)?;
     let mine: Vec<Item> = items.iter().filter(|i| i.kind == Kind::Assignment).cloned().collect();
-    write(&db, &[], &mine)?;
+    write(&db, &[], &mine, courses)?;
     Ok(db)
 }
 
@@ -160,8 +175,8 @@ mod tests {
         let file = new_file(&dir, false);
         let a = item("a", "Problem set 3", 20_400, Some(17 * 60));
         let b = item("b", "Essay draft", 20_402, None);
-        let db = create(&file, &[a.clone(), b.clone()], false).unwrap();
-        let mut seen = read(&db).unwrap();
+        let db = create(&file, &[a.clone(), b.clone()], &[], false).unwrap();
+        let mut seen = read(&db, &[]).unwrap();
         seen.sort_by(|x, y| x.id.cmp(&y.id));
         assert_eq!(seen, vec![a.clone(), b.clone()], "what went in comes out, the whole day as a whole day");
         // someone ticks b in the database and adds a row there
@@ -179,17 +194,42 @@ mod tests {
         // meanwhile the schedule renames a and deletes nothing: b's tick and the new row stay
         let mut now = seen.clone();
         now[0].title = "Problem set 3 (revised)".into();
-        write(&db, &seen, &now).unwrap();
-        let back = read(&db).unwrap();
+        write(&db, &seen, &now, &[]).unwrap();
+        let back = read(&db, &[]).unwrap();
         assert!(back.iter().any(|i| i.id == "a" && i.title == "Problem set 3 (revised)"));
         assert!(back.iter().any(|i| i.id == "b" && i.done), "the database's edit stays");
         let new = back.iter().find(|i| i.title == "Read chapter 4").expect("a row made in the database is an assignment");
         assert!(!new.id.is_empty(), "and gets an id");
-        assert_eq!(read(&db).unwrap().iter().find(|i| i.title == "Read chapter 4").unwrap().id, new.id, "kept");
+        assert_eq!(read(&db, &[]).unwrap().iter().find(|i| i.title == "Read chapter 4").unwrap().id, new.id, "kept");
         // deleting in the schedule deletes the row
         let fewer: Vec<Item> = back.iter().filter(|i| i.id != "a").cloned().collect();
-        write(&db, &back, &fewer).unwrap();
-        assert!(!read(&db).unwrap().iter().any(|i| i.id == "a"));
+        write(&db, &back, &fewer, &[]).unwrap();
+        assert!(!read(&db, &[]).unwrap().iter().any(|i| i.id == "a"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn course_tags_take_the_course_colour() {
+        let dir = std::env::temp_dir().join(format!("moss-assignments-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = new_file(&dir, false);
+        let psych = |id: &str| Item { course: "Psychology".into(), ..item(id, "Reading response", 20_400, None) };
+        // made before courses had colours: Calculus takes slot 0, Psychology slot 1
+        let db = create(&file, &[item("a", "Problem set", 20_400, None), psych("b")], &[], false).unwrap();
+        let slot = |name: &str| {
+            let (base, _) = tb::sqlite::load_marked(&file).unwrap();
+            base.tables.iter().find(|t| t.id == db.table).unwrap().field(db.course).unwrap().option_named(name).unwrap().color
+        };
+        assert_eq!(slot("Psychology"), 1);
+        let courses = vec![("Calculus".to_string(), slot_of("blue").unwrap()), ("Psychology".to_string(), slot_of("purple").unwrap()), ("History".to_string(), slot_of("orange").unwrap())];
+        // reading recolours the existing options and writes it back
+        let seen = read(&db, &courses).unwrap();
+        assert_eq!((slot("Calculus"), slot("Psychology")), (0, 6));
+        // a new course's option starts in its colour
+        let mut now = seen.clone();
+        now.push(Item { course: "History".into(), ..item("c", "Essay", 20_401, None) });
+        write(&db, &seen, &now, &courses).unwrap();
+        assert_eq!(slot("History"), 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

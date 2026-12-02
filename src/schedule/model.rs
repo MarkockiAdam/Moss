@@ -340,6 +340,16 @@ impl Schedule {
 
     /// A course's colour (its first class's), if it has classes.
     pub fn color_of(&self, course: &str) -> Option<&str> { self.classes.iter().find(|c| c.course == course).map(|c| c.color.as_str()) }
+
+    /// Each course with a colour and the 课程 option slot that matches it (`assignments::slot_of`).
+    pub fn course_slots(&self) -> Vec<(String, u8)> {
+        let mut out: Vec<(String, u8)> = vec![];
+        for c in &self.classes {
+            if out.iter().any(|(n, _)| *n == c.course) { continue }
+            if let Some(slot) = self.color_of(&c.course).and_then(super::assignments::slot_of) { out.push((c.course.clone(), slot)); }
+        }
+        out
+    }
 }
 
 // ---- on disk
@@ -352,12 +362,12 @@ pub fn load() -> Schedule {
     // file is gone is made again, with what `schedule.json` still holds.
     let root = crate::store::Store::legacy_dir();
     if s.assignments.as_ref().is_none_or(|d| !d.file.exists()) && root.join(crate::store::INTERNAL).exists() {
-        match super::assignments::create(&super::assignments::new_file(&root, crate::settings::lang() == crate::settings::Lang::Zh), &s.items, crate::settings::lang() == crate::settings::Lang::Zh) {
+        match super::assignments::create(&super::assignments::new_file(&root, crate::settings::lang() == crate::settings::Lang::Zh), &s.items, &s.course_slots(), crate::settings::lang() == crate::settings::Lang::Zh) {
             Ok(db) => { s.assignments = Some(db); s.items.retain(|i| i.kind != Kind::Assignment); if let Err(e) = write_json(&s) { log::warn!("schedule: {e}"); } }
             Err(e) => log::warn!("schedule: no assignments database: {e}"),
         }
     }
-    if let Some(db) = &s.assignments && let Some(rows) = super::assignments::read(db) {
+    if let Some(db) = &s.assignments && let Some(rows) = super::assignments::read(db, &s.course_slots()) {
         // what an earlier save could not write to the database comes along, and is written next time
         let left: Vec<Item> = s.items.iter().filter(|i| i.kind == Kind::Assignment && !rows.iter().any(|r| r.id == i.id)).cloned().collect();
         s.items.retain(|i| i.kind != Kind::Assignment);
@@ -374,7 +384,7 @@ pub fn save(s: &mut Schedule) -> anyhow::Result<()> {
     let mut json = s.clone();
     if let Some(db) = &s.assignments {
         let now: Vec<Item> = s.items.iter().filter(|i| i.kind == Kind::Assignment).cloned().collect();
-        match super::assignments::write(db, &s.seen, &now) {
+        match super::assignments::write(db, &s.seen, &now, &s.course_slots()) {
             Ok(()) => { json.items.retain(|i| i.kind != Kind::Assignment); s.seen = now; }
             // kept in schedule.json until the database takes them
             Err(e) => log::warn!("schedule: assignments not written to the database: {e}"),
