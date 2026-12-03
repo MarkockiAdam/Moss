@@ -1,0 +1,45 @@
+name: Bug report
+description: Something in Moss doesn't work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Please search the existing issues first.
+        For a security problem, don't open an issue; see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What went wrong, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Schedule
+        2. Add an assignment to …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Moss commit
+      description: Run `git rev-parse --short HEAD` in your Moss folder.
+      placeholder: 985d15c
+  - type: input
+    id: os
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 26.1, MacBook Air M2
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or screenshot
+      description: If Moss crashed, paste the end of `/tmp/moss.log`. Please leave out private notes.
+      render: text

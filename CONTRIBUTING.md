@@ -1,15 +1,43 @@
-# Contributing
+# Contributing to Moss
 
-Code style and commit conventions are in [AGENTS.md](AGENTS.md) (the same as CLAUDE.md). Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before you start.
+Thanks for helping. Moss is a small project, and every bug report, idea, guide fix and pull request counts. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Ways to help
+
+- **Report a bug** or **suggest a feature** with the [issue forms](https://github.com/MarkockiAdam/Moss/issues/new/choose). See [SUPPORT.md](SUPPORT.md).
+- **Improve the guides.** The guides a new library starts with are in `shared-mock/guides/src/` (English) and `shared-mock/guides/src/zh/` (Simplified Chinese).
+- **Translate.** Interface strings are in `src/l10n/`.
+- **Fix or build something.** Issues labelled `good first issue` are a good start. For anything larger than a small fix, open an issue first so we can agree on the approach before you spend time on it.
+
+## Sending a pull request
+
+1. Fork the repository and create a branch from `main`.
+2. Make your change in the style of the code around it. The rules are in [AGENTS.md](AGENTS.md) (the same file as CLAUDE.md, for people and coding agents alike). The ones that trip people up:
+   - don't run `rustfmt`;
+   - change document structure only through `editor::Core`;
+   - use the design system's components and tokens for new UI.
+3. Test with a temporary library (`QUIET_MD_HOME`), never your real notes.
+4. Run `scripts/check.sh` until it passes with zero warnings.
+5. Add a line to `CHANGELOG.md` under *Unreleased*.
+6. Open the pull request and fill in its template. Screenshots help for anything visible, in light and dark.
+
+Keep each pull request to one change; small ones are reviewed faster. By contributing, you agree that your work is released under the project's [MIT License](LICENSE).
+
+### Following Quiet.md
+
+Moss merges updates from [Quiet.md](https://github.com/s1dashu/quiet-md) (remote `upstream`) with an ordinary `git merge`. A fix to the shared editor is often better sent to Quiet.md first, so both apps get it.
+
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before a larger change; [docs/README.md](docs/README.md) lists the rest of the documentation.
 
 ## Building from source
 
-macOS needs the Xcode Command Line Tools; Windows needs the Visual Studio 2022 C++ Build Tools and the Windows SDK. The Rust version is pinned in `rust-toolchain.toml`, and rustup picks it up automatically.
+macOS needs Xcode or the Xcode Command Line Tools. Moss is developed on macOS. The Windows and Linux builds below are inherited from Quiet.md and not yet tested as Moss: Windows needs the Visual Studio 2022 C++ Build Tools and the Windows SDK. The Rust version is pinned in `rust-toolchain.toml`, and rustup picks it up automatically.
 
 ```sh
 cargo build --release --locked
-./target/release/quiet_md                          # uses ~/Documents/Quiet Notes (or an existing ~/Documents/Quiet.md)
+./target/release/quiet_md                          # uses ~/Documents/Moss (or an existing ~/Documents/Quiet.md)
 QUIET_MD_HOME=/tmp/lib ./target/release/quiet_md   # uses another library
+scripts/install.sh                                 # builds and installs /Applications/Moss.app
 ```
 
 While developing, point `QUIET_MD_HOME` at a scratch directory; don't test against your real library.
@@ -42,6 +70,8 @@ CI runs the full checks (tests, packages and self-tests on macOS, Windows and Li
 | [AGENTS.md](AGENTS.md) | Code style, pre-commit checks, testing conventions |
 
 ## Building release packages
+
+> Moss doesn't publish signed packages or in-app updates yet: people install it with `scripts/install.sh`. The packaging scripts below come from Quiet.md and still work for local packages. The upload and update parts describe Quiet.md's own server (`download.quiet.md`), which Moss does not use: its update check is switched off (`src/update.rs`).
 
 Before a release, `scripts/check.sh` must pass and a full CI run must be green on that commit: pushes to main run only the quick job, so start one with `gh workflow run ci.yml --ref main`. After packaging, verify the signatures, notarization (macOS) and the SHA-256 of the downloads. The Windows CI build does not replace installing, uninstalling and editing on a real machine.
 
